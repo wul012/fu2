@@ -1,0 +1,60 @@
+import { createRouter, createWebHistory } from 'vue-router'
+
+const routes = [
+  {
+    path: '/',
+    name: 'Home',
+    redirect: '/dashboard'
+  },
+  {
+    path: '/dashboard',
+    name: 'Dashboard',
+    component: () => import('../views/Dashboard.vue'),
+    meta: { title: '数据概览 (Dashboard)' }
+  },
+  {
+    path: '/collect',
+    name: 'DataCollect',
+    component: () => import('../views/DataCollect.vue'),
+    meta: { title: '数据采集 (Collect)' }
+  },
+  {
+    path: '/visualization',
+    name: 'Visualization',
+    component: () => import('../views/Visualization.vue'),
+    meta: { title: '数据可视化 (Visualization)' }
+  },
+  {
+    path: '/analysis',
+    name: 'Analysis',
+    component: () => import('../views/Analysis.vue'),
+    meta: { title: '相关性分析 (Analysis)' }
+  },
+  {
+    path: '/models',
+    name: 'Models',
+    component: () => import('../views/Models.vue'),
+    meta: { title: '模型训练 (Models)' }
+  },
+  {
+    path: '/export',
+    name: 'Export',
+    component: () => import('../views/Export.vue'),
+    meta: { title: '数据导出 (Export)' }
+  }
+]
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes
+})
+
+// 路由守卫 - 设置页面标题
+router.beforeEach((to, from, next) => {
+  if (to.meta.title) {
+    document.title = `${to.meta.title} - FinLab`
+  }
+  next()
+})
+
+export default router

@@ -1,0 +1,71 @@
+from django.urls import path, include
+from rest_framework.routers import DefaultRouter
+from .views import (
+    health,
+    DataSourceViewSet,
+    IndicatorViewSet,
+    TimeSeriesViewSet,
+    ETLRunViewSet,
+    collect_data,
+    get_timeseries,
+    calculate_correlation,
+    get_available_symbols,
+    clear_timeseries_data,
+    clear_etl_runs,
+    delete_timeseries_range,
+    export_timeseries_data,
+    list_exports,
+    download_export,
+    delete_export,
+)
+from .ml_views import (
+    train_ml_model,
+    predict_next_value,
+    list_models,
+    model_info,
+    feature_importance,
+    delete_model,
+)
+
+# 创建路由器
+router = DefaultRouter()
+router.register(r'sources', DataSourceViewSet, basename='datasource')
+router.register(r'indicators', IndicatorViewSet, basename='indicator')
+router.register(r'series', TimeSeriesViewSet, basename='timeseries')
+router.register(r'etl-runs', ETLRunViewSet, basename='etlrun')
+
+urlpatterns = [
+    # 健康检查
+    path('health/', health, name='api-health'),
+    
+    # 数据采集
+    path('collect/', collect_data, name='collect-data'),
+    path('data/clear-timeseries/', clear_timeseries_data, name='clear-timeseries-data'),
+    path('data/clear-etl-runs/', clear_etl_runs, name='clear-etl-runs'),
+    path('data/delete-timeseries-range/', delete_timeseries_range, name='delete-timeseries-range'),
+    # 导出
+    path('export/timeseries/', export_timeseries_data, name='export-timeseries'),
+    path('export/list/', list_exports, name='export-list'),
+    path('export/download/', download_export, name='export-download'),
+    path('export/delete/', delete_export, name='export-delete'),
+    
+    # 时序数据查询
+    path('timeseries/', get_timeseries, name='get-timeseries'),
+    
+    # 符号列表
+    path('symbols/', get_available_symbols, name='available-symbols'),
+    
+    # 相关性分析
+    path('metrics/correlation/', calculate_correlation, name='correlation'),
+    
+    # 机器学习API
+    path('ml/train/', train_ml_model, name='ml-train'),
+    path('ml/predict/', predict_next_value, name='ml-predict'),
+    path('ml/models/', list_models, name='ml-list-models'),
+    path('ml/model-info/', model_info, name='ml-model-info'),
+    path('ml/feature-importance/', feature_importance, name='ml-feature-importance'),
+    path('ml/delete-model/', delete_model, name='ml-delete-model'),
+    
+    # DRF 路由
+    path('', include(router.urls)),
+]
