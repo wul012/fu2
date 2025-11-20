@@ -34,6 +34,11 @@ const controls = ref({
 const selectedSymbols = ref([])
 const allSymbols = computed(() => cubeData.value.symbols.map(s => s.symbol))
 
+// AI助手
+const aiInsights = ref([])
+const showAiPanel = ref(true)
+const aiAnalyzing = ref(false)
+
 // 实时统计数据
 const currentStats = computed(() => {
   if (!cubeData.value.data.length || currentTimeIndex.value < 0) {
@@ -108,12 +113,124 @@ const loadData = async () => {
     
     renderChart()
     ElMessage.success(`成功加载 ${res.data.symbols.length} 个货币对，${res.data.dates.length} 天数据`)
+    
+    // 自动触发AI分析
+    analyzeData()
   } catch (error) {
     console.error('加载数据失败:', error)
     ElMessage.error(error.response?.data?.error || '数据加载失败，请稍后重试')
   } finally {
     loading.value = false
   }
+}
+
+// AI智能分析函数
+const analyzeData = () => {
+  if (!cubeData.value.data.length || !cubeData.value.symbols.length) {
+    return
+  }
+  
+  aiAnalyzing.value = true
+  aiInsights.value = []
+  
+  setTimeout(() => {
+    const insights = []
+    
+    // 1. 整体趋势分析
+    const allChanges = cubeData.value.data.flatMap(symbolData => 
+      symbolData.map(d => d?.change_pct || 0).filter(c => c !== 0)
+    )
+    const avgChange = allChanges.reduce((a, b) => a + b, 0) / allChanges.length
+    const trend = avgChange > 0.5 ? '📈 整体上涨' : avgChange < -0.5 ? '📉 整体下跌' : '➡️ 横盘整理'
+    insights.push({
+      type: 'trend',
+      icon: avgChange > 0 ? '📈' : '📉',
+      title: '市场趋势',
+      content: `${trend}，平均涨跌幅 ${avgChange.toFixed(2)}%`,
+      importance: 'high'
+    })
+    
+    // 2. 识别最强/最弱资产
+    const symbolPerformance = cubeData.value.symbols.map((symbol, idx) => {
+      const changes = cubeData.value.data[idx].map(d => d?.change_pct || 0).filter(c => c !== 0)
+      const avg = changes.reduce((a, b) => a + b, 0) / changes.length
+      return { symbol: symbol.name, avg }
+    })
+    const best = symbolPerformance.reduce((a, b) => a.avg > b.avg ? a : b)
+    const worst = symbolPerformance.reduce((a, b) => a.avg < b.avg ? a : b)
+    insights.push({
+      type: 'performance',
+      icon: '🏆',
+      title: '表现最佳',
+      content: `${best.symbol} 平均涨幅 ${best.avg.toFixed(2)}%`,
+      importance: 'medium'
+    })
+    insights.push({
+      type: 'performance',
+      icon: '⚠️',
+      title: '表现最弱',
+      content: `${worst.symbol} 平均跌幅 ${worst.avg.toFixed(2)}%`,
+      importance: 'medium'
+    })
+    
+    // 3. 波动性分析
+    const volatility = Math.sqrt(allChanges.reduce((sum, c) => sum + Math.pow(c - avgChange, 2), 0) / allChanges.length)
+    const volLevel = volatility > 2 ? '高波动' : volatility > 1 ? '中等波动' : '低波动'
+    insights.push({
+      type: 'volatility',
+      icon: volatility > 2 ? '⚡' : '📊',
+      title: '市场波动',
+      content: `当前${volLevel}，波动率 ${volatility.toFixed(2)}%`,
+      importance: volatility > 2 ? 'high' : 'low'
+    })
+    
+    // 4. 异常检测
+    const extremeChanges = allChanges.filter(c => Math.abs(c) > 3)
+    if (extremeChanges.length > 0) {
+      insights.push({
+        type: 'anomaly',
+        icon: '🔴',
+        title: '异常波动',
+        content: `检测到 ${extremeChanges.length} 个极端波动点（>3%）`,
+        importance: 'high'
+      })
+    }
+    
+    // 5. 相关性提示
+    const positiveCount = allChanges.filter(c => c > 0).length
+    const correlationLevel = positiveCount / allChanges.length
+    if (correlationLevel > 0.7) {
+      insights.push({
+        type: 'correlation',
+        icon: '🔗',
+        title: '高度相关',
+        content: `${(correlationLevel * 100).toFixed(0)}% 的资产同向波动`,
+        importance: 'medium'
+      })
+    }
+    
+    // 6. 智能建议
+    if (avgChange > 1 && volatility < 1.5) {
+      insights.push({
+        type: 'recommendation',
+        icon: '💡',
+        title: 'AI建议',
+        content: '稳健上涨趋势，低波动环境，可考虑持有',
+        importance: 'high'
+      })
+    } else if (avgChange < -1 && volatility > 2) {
+      insights.push({
+        type: 'recommendation',
+        icon: '💡',
+        title: 'AI建议',
+        content: '下跌+高波动，建议谨慎操作，注意风险',
+        importance: 'high'
+      })
+    }
+    
+    aiInsights.value = insights
+    aiAnalyzing.value = false
+  }, 1000) // 模拟AI计算时间
 }
 
 // 导出3D视图截图
@@ -760,6 +877,57 @@ onMounted(() => {
             </div>
           </div>
         </div>
+
+        <!-- AI智能助手面板 -->
+        <div v-if="showAiPanel" class="ai-panel">
+          <div class="ai-header">
+            <h4>
+              <el-icon><MagicStick /></el-icon>
+              AI分析助手
+            </h4>
+            <el-button text @click="showAiPanel = false">
+              <el-icon><Close /></el-icon>
+            </el-button>
+          </div>
+          
+          <div v-if="aiAnalyzing" class="ai-loading">
+            <el-icon class="is-loading"><Loading /></el-icon>
+            <span>AI正在分析数据...</span>
+          </div>
+          
+          <div v-else-if="aiInsights.length > 0" class="ai-insights">
+            <div
+              v-for="(insight, idx) in aiInsights"
+              :key="idx"
+              class="insight-card"
+              :class="`importance-${insight.importance}`"
+            >
+              <div class="insight-icon">{{ insight.icon }}</div>
+              <div class="insight-content">
+                <div class="insight-title">{{ insight.title }}</div>
+                <div class="insight-text">{{ insight.content }}</div>
+              </div>
+            </div>
+          </div>
+          
+          <div class="ai-actions">
+            <el-button size="small" @click="analyzeData" :loading="aiAnalyzing">
+              <el-icon><Refresh /></el-icon>
+              重新分析
+            </el-button>
+          </div>
+        </div>
+
+        <!-- AI助手折叠按钮 -->
+        <el-button
+          v-if="!showAiPanel"
+          class="ai-toggle-btn"
+          type="primary"
+          circle
+          @click="showAiPanel = true"
+        >
+          <el-icon><MagicStick /></el-icon>
+        </el-button>
       </div>
     </div>
   </div>
@@ -1043,5 +1211,170 @@ onMounted(() => {
 .control-panel::-webkit-scrollbar-thumb:hover,
 .legend-panel::-webkit-scrollbar-thumb:hover {
   background: rgba(102, 126, 234, 0.7);
+}
+
+/* AI智能助手面板 */
+.ai-panel {
+  position: absolute;
+  bottom: 24px;
+  right: 420px;
+  width: 320px;
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.1), rgba(59, 130, 246, 0.1));
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(139, 92, 246, 0.3);
+  border-radius: 16px;
+  padding: 16px;
+  box-shadow: 0 20px 60px rgba(139, 92, 246, 0.2);
+  pointer-events: auto;
+  animation: slideInRight 0.3s ease-out;
+}
+
+@keyframes slideInRight {
+  from {
+    opacity: 0;
+    transform: translateX(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.ai-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.ai-header h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 600;
+  color: #a78bfa;
+  margin: 0;
+}
+
+.ai-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 24px 0;
+  color: #94a3b8;
+  font-size: 14px;
+}
+
+.ai-loading .el-icon {
+  font-size: 32px;
+  color: #a78bfa;
+}
+
+.ai-insights {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 400px;
+  overflow-y: auto;
+  margin-bottom: 16px;
+}
+
+.ai-insights::-webkit-scrollbar {
+  width: 4px;
+}
+
+.ai-insights::-webkit-scrollbar-track {
+  background: rgba(148, 163, 184, 0.1);
+  border-radius: 2px;
+}
+
+.ai-insights::-webkit-scrollbar-thumb {
+  background: rgba(139, 92, 246, 0.5);
+  border-radius: 2px;
+}
+
+.insight-card {
+  display: flex;
+  gap: 12px;
+  padding: 12px;
+  background: rgba(15, 23, 42, 0.5);
+  border-radius: 8px;
+  border-left: 3px solid;
+  transition: all 0.3s ease;
+}
+
+.insight-card:hover {
+  background: rgba(15, 23, 42, 0.7);
+  transform: translateX(4px);
+}
+
+.insight-card.importance-high {
+  border-left-color: #ef4444;
+  background: rgba(239, 68, 68, 0.1);
+}
+
+.insight-card.importance-medium {
+  border-left-color: #f59e0b;
+  background: rgba(245, 158, 11, 0.1);
+}
+
+.insight-card.importance-low {
+  border-left-color: #10b981;
+  background: rgba(16, 185, 129, 0.1);
+}
+
+.insight-icon {
+  font-size: 24px;
+  flex-shrink: 0;
+}
+
+.insight-content {
+  flex: 1;
+}
+
+.insight-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #e2e8f0;
+  margin-bottom: 4px;
+}
+
+.insight-text {
+  font-size: 12px;
+  color: #94a3b8;
+  line-height: 1.5;
+}
+
+.ai-actions {
+  display: flex;
+  justify-content: center;
+}
+
+.ai-toggle-btn {
+  position: absolute;
+  bottom: 24px;
+  right: 344px;
+  width: 48px;
+  height: 48px;
+  background: linear-gradient(135deg, #8b5cf6, #3b82f6);
+  border: none;
+  box-shadow: 0 8px 24px rgba(139, 92, 246, 0.4);
+  animation: pulse 2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% {
+    box-shadow: 0 8px 24px rgba(139, 92, 246, 0.4);
+  }
+  50% {
+    box-shadow: 0 8px 32px rgba(139, 92, 246, 0.6);
+  }
+}
+
+.ai-toggle-btn:hover {
+  background: linear-gradient(135deg, #7c3aed, #2563eb);
+  transform: scale(1.05);
 }
 </style>

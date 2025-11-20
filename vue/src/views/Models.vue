@@ -388,12 +388,17 @@ const formatSize = (bytes) => {
 // 获取模型类型标签
 const getModelTypeTag = (type) => {
   const map = {
-    'ridge': { text: 'Ridge', color: '#409EFF' },
-    'lasso': { text: 'Lasso', color: '#67C23A' },
-    'rf': { text: 'Random Forest', color: '#E6A23C' },
-    'xgboost': { text: 'XGBoost', color: '#F56C6C' }
+    'ridge': { text: 'Ridge', type: 'primary' },
+    'lasso': { text: 'Lasso', type: 'success' },
+    'rf': { text: 'Random Forest', type: 'warning' },
+    'xgboost': { text: 'XGBoost', type: 'danger' },
+    'direction_logreg_calibrated': { text: 'LogReg (Cal)', type: 'primary' },
+    'logreg': { text: 'LogReg', type: 'primary' },
+    'logistic': { text: 'Logistic', type: 'primary' },
+    'svm': { text: 'SVM', type: 'warning' },
+    'gbm': { text: 'GBM', type: 'danger' }
   }
-  return map[type] || { text: type, color: '#909399' }
+  return map[type] || { text: type.length > 12 ? type.substring(0, 10) + '...' : type, type: 'info' }
 }
 
 onMounted(() => {
@@ -465,28 +470,32 @@ watch(() => [route.query.tab, route.query.path], async ([tab, path]) => {
           </div>
 
           <el-table v-else :data="models" style="width: 100%">
-            <el-table-column prop="filename" label="模型文件 (Filename)" width="280">
+            <el-table-column prop="filename" label="模型文件 (Filename)" width="240" show-overflow-tooltip>
               <template #default="scope">
                 <el-icon style="margin-right: 5px;"><Document /></el-icon>
                 {{ scope.row.filename }}
               </template>
             </el-table-column>
             
-            <el-table-column prop="model_type" label="类型 (Type)" width="150">
+            <el-table-column prop="model_type" label="类型 (Type)" width="130" align="center">
               <template #default="scope">
-                <el-tag :color="getModelTypeTag(scope.row.model_type).color" size="small">
+                <el-tag 
+                  :type="getModelTypeTag(scope.row.model_type).type" 
+                  effect="dark"
+                  style="font-weight: 600; font-size: 13px; min-width: 100px;"
+                >
                   {{ getModelTypeTag(scope.row.model_type).text }}
                 </el-tag>
               </template>
             </el-table-column>
             
-            <el-table-column prop="features" label="特征数 (Features)" width="100" align="center" />
+            <el-table-column prop="features" label="特征数" width="85" align="center" />
             
-            <el-table-column label="性能指标 (Metrics)" width="300">
+            <el-table-column label="性能指标 (Metrics)" width="240">
               <template #default="scope">
-                <div v-if="scope.row.metrics">
+                <div v-if="scope.row.metrics" style="display: flex; gap: 8px;">
                   <el-tag size="small" type="success">R²: {{ scope.row.metrics.r2?.toFixed(4) || '-' }}</el-tag>
-                  <el-tag size="small" type="info" style="margin-left: 5px;">
+                  <el-tag size="small" type="info">
                     RMSE: {{ scope.row.metrics.rmse?.toFixed(4) || '-' }}
                   </el-tag>
                 </div>
@@ -494,32 +503,35 @@ watch(() => [route.query.tab, route.query.path], async ([tab, path]) => {
               </template>
             </el-table-column>
             
-            <el-table-column prop="size" label="大小 (Size)" width="100">
+            <el-table-column prop="size" label="大小" width="90" align="center">
               <template #default="scope">
                 {{ formatSize(scope.row.size) }}
               </template>
             </el-table-column>
             
-            <el-table-column label="操作 (Actions)" width="220">
+            <el-table-column label="操作" width="200" fixed="right" align="center">
               <template #default="scope">
-                <el-button
-                  type="primary"
-                  size="small"
-                  @click="viewModelDetails(scope.row)"
-                >
-                  查看详情
-                </el-button>
-                <el-button
-                  type="danger"
-                  size="small"
-                  plain
-                  :loading="deletingPath === scope.row.path"
-                  :disabled="deletingPath === scope.row.path"
-                  style="margin-left: 8px;"
-                  @click="handleDeleteModel(scope.row)"
-                >
-                  删除
-                </el-button>
+                <div style="display: flex; gap: 8px; justify-content: center;">
+                  <el-button
+                    type="primary"
+                    size="small"
+                    style="width: 80px;"
+                    @click="viewModelDetails(scope.row)"
+                  >
+                    查看详情
+                  </el-button>
+                  <el-button
+                    type="danger"
+                    size="small"
+                    plain
+                    style="width: 80px;"
+                    :loading="deletingPath === scope.row.path"
+                    :disabled="deletingPath === scope.row.path"
+                    @click="handleDeleteModel(scope.row)"
+                  >
+                    删除
+                  </el-button>
+                </div>
               </template>
             </el-table-column>
           </el-table>
@@ -725,7 +737,7 @@ watch(() => [route.query.tab, route.query.path], async ([tab, path]) => {
         <el-tab-pane label="模型详情 (Details)" name="details" v-if="selectedModel">
           <el-descriptions :column="2" border>
             <el-descriptions-item label="模型类型 (Type)">
-              <el-tag :color="getModelTypeTag(selectedModel.model_type).color">
+              <el-tag :type="getModelTypeTag(selectedModel.model_type).type" effect="dark">
                 {{ getModelTypeTag(selectedModel.model_type).text }}
               </el-tag>
             </el-descriptions-item>
