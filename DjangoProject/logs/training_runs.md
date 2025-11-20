@@ -174,3 +174,36 @@
 - samples: train 373, test 94
 - metrics: R2 0.8244737151116539, RMSE 0.012059050940715467, MAE 0.0085946593936769
 
+## 2025-11-20 14:44:35
+- task: classification
+- model: direction_logreg_calibrated
+- target: USDCNY=X
+- horizon: 1
+- label_threshold: 0.0015
+- C: 0.1
+- decision_threshold: 0.45
+- features: 10
+- samples: train 86, val 19, test 19
+- metrics: Acc 0.4211, Rec 1.0000, F1 0.5600, BalAcc 0.5417
+
+## 2025-11-20 14:44:51
+- task: classification
+- model: direction_logreg_calibrated
+- target: USDCNY=X
+- horizon: 1
+- label_threshold: 0.0015
+- C: 0.1
+- decision_threshold: 0.45
+- features: 10
+- samples: train 86, val 19, test 19
+- metrics: Acc 0.4211, Rec 1.0000, F1 0.5600, BalAcc 0.5417
+
+## 2025-11-20 15:00:30
+- task: regression
+- model: lasso
+- target: USDCNY=X
+- horizon: 1
+- features: 48
+- samples: train 373, test 94
+- metrics: R2 0.845364818925127, RMSE 0.011318690976096528, MAE 0.006990808178071231
+
