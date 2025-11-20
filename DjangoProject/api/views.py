@@ -728,3 +728,115 @@ def generate_pdf_report(request):
         import traceback
         traceback.print_exc()
         return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@api_view(['GET'])
+def get_3d_cube_data(request):
+    """
+    获取3D数据魔方所需的数据
+    支持参数：
+    - days: 获取最近N天的数据，默认30天
+    - symbols: 货币对列表，逗号分隔，默认所有
+    """
+    try:
+        days = int(request.GET.get('days', 30))
+        symbols_param = request.GET.get('symbols', '')
+        
+        # 计算日期范围
+        end_date = timezone.now().date()
+        start_date = end_date - timedelta(days=days)
+        
+        # 获取符号列表 - 放宽条件，获取所有有数据的时间序列
+        if symbols_param:
+            symbol_list = symbols_param.split(',')
+            series_list = list(TimeSeries.objects.filter(symbol__in=symbol_list))
+        else:
+            # 获取有最近数据的前8个时间序列
+            series_list = list(TimeSeries.objects.filter(
+                data_points__date__gte=start_date
+            ).distinct()[:8])
+        
+        if not series_list:
+            return Response({
+                'dates': [],
+                'symbols': [],
+                'data': [],
+                'message': '没有找到符合条件的数据'
+            })
+        
+        result = {
+            'dates': [],
+            'symbols': [],
+            'data': []  # 3D数组 [symbol_idx][date_idx] = {value, change_pct}
+        }
+        
+        # 收集所有日期（使用第一个series的日期）
+        first_series = series_list[0]
+        date_data = TimeSeriesData.objects.filter(
+            series=first_series,
+            date__gte=start_date,
+            date__lte=end_date
+        ).order_by('date').values_list('date', flat=True)
+        result['dates'] = [d.strftime('%Y-%m-%d') for d in date_data]
+        
+        if not result['dates']:
+            return Response({
+                'dates': [],
+                'symbols': [],
+                'data': [],
+                'message': '指定日期范围内没有数据'
+            })
+        
+        # 为每个货币对收集数据
+        for series in series_list:
+            symbol_data = []
+            result['symbols'].append({
+                'symbol': series.symbol,
+                'name': series.name or series.symbol,
+                'category': series.indicator.get_category_display() if series.indicator else 'Unknown'
+            })
+            
+            # 获取该货币对的数据
+            data_qs = TimeSeriesData.objects.filter(
+                series=series,
+                date__gte=start_date,
+                date__lte=end_date
+            ).order_by('date')
+            
+            # 创建日期到数据的映射
+            data_map = {}
+            for data_point in data_qs:
+                data_map[data_point.date] = data_point
+            
+            # 按照统一的日期列表填充数据
+            prev_value = None
+            for date_str in result['dates']:
+                date_obj = datetime.strptime(date_str, '%Y-%m-%d').date()
+                
+                if date_obj in data_map:
+                    data_point = data_map[date_obj]
+                    value = float(data_point.close_value or data_point.value or 0)
+                else:
+                    value = 0
+                
+                # 计算涨跌幅
+                change_pct = 0
+                if prev_value and prev_value != 0 and value != 0:
+                    change_pct = ((value - prev_value) / prev_value) * 100
+                
+                symbol_data.append({
+                    'value': value,
+                    'change_pct': round(change_pct, 2),
+                    'volume': data_map[date_obj].volume if date_obj in data_map else 0
+                })
+                
+                if value != 0:
+                    prev_value = value
+            
+            result['data'].append(symbol_data)
+        
+        return Response(result)
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

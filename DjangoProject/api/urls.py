@@ -18,6 +18,7 @@ from .views import (
     download_export,
     delete_export,
     generate_pdf_report,
+    get_3d_cube_data,
 )
 from .ml_views import (
     train_ml_model,
@@ -59,6 +60,9 @@ urlpatterns = [
     
     # 相关性分析
     path('metrics/correlation/', calculate_correlation, name='correlation'),
+    
+    # 3D数据魔方
+    path('cube/3d-data/', get_3d_cube_data, name='3d-cube-data'),
     
     # 机器学习API
     path('ml/train/', train_ml_model, name='ml-train'),

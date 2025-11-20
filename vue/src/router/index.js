@@ -41,6 +41,12 @@ const routes = [
     name: 'Export',
     component: () => import('../views/Export.vue'),
     meta: { title: '数据导出 (Export)' }
+  },
+  {
+    path: '/cube',
+    name: 'DataCube',
+    component: () => import('../views/DataCube.vue'),
+    meta: { title: '3D数据魔方 (Cube)' }
   }
 ]
 

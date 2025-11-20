@@ -199,3 +199,12 @@ export function generateReport(data) {
     timeout: 120000  // 2分钟超时
   })
 }
+
+// 3D数据魔方
+export function get3DCubeData(params) {
+  return request({
+    url: '/cube/3d-data/',
+    method: 'get',
+    params
+  })
+}
