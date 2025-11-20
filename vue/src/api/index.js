@@ -189,3 +189,13 @@ export function deleteExport(data) {
     data
   })
 }
+
+// 导出 - 生成PDF报告
+export function generateReport(data) {
+  return request({
+    url: '/export/report/',
+    method: 'post',
+    data,
+    timeout: 120000  // 2分钟超时
+  })
+}

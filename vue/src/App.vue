@@ -16,19 +16,22 @@ const menuItems = [
 <template>
   <el-container class="layout-container">
     <!-- 侧边导航 -->
-    <el-aside width="240px" class="sidebar">
+    <el-aside width="260px" class="sidebar">
       <div class="logo">
-        <h2>FinLab</h2>
-        <p>金融数据分析系统</p>
+        <div class="logo-icon">
+          <el-icon :size="24"><TrendCharts /></el-icon>
+        </div>
+        <div class="logo-text">
+          <h2>FinLab</h2>
+          <p>Financial Intelligence</p>
+        </div>
       </div>
       
       <el-menu
         :default-active="route.path"
         class="el-menu-vertical"
         router
-        background-color="#304156"
-        text-color="#bfcbd9"
-        active-text-color="#409EFF"
+        :collapse-transition="false"
       >
         <el-menu-item
           v-for="item in menuItems"
@@ -42,19 +45,29 @@ const menuItems = [
     </el-aside>
 
     <!-- 主内容区 -->
-    <el-container>
+    <el-container class="main-wrapper">
       <el-header class="header">
         <div class="header-content">
-          <h3>{{ route.meta.title || 'FinLab' }}</h3>
+          <div class="header-left">
+            <div class="page-title">{{ route.meta.title || 'FinLab' }}</div>
+            <el-breadcrumb separator="/">
+              <el-breadcrumb-item :to="{ path: '/' }">首页</el-breadcrumb-item>
+              <el-breadcrumb-item>{{ route.meta.title || '当前页面' }}</el-breadcrumb-item>
+            </el-breadcrumb>
+          </div>
           <div class="header-right">
-            <el-tag type="success">后端已连接</el-tag>
+            <el-tag effect="dark" type="success" round class="status-tag">
+              <el-icon><Connection /></el-icon>
+              <span>System Online</span>
+            </el-tag>
+            <el-avatar :size="36" class="user-avatar">Admin</el-avatar>
           </div>
         </div>
       </el-header>
 
       <el-main class="main-content">
         <router-view v-slot="{ Component }">
-          <transition name="fade" mode="out-in">
+          <transition name="fade-slide" mode="out-in">
             <component :is="Component" />
           </transition>
         </router-view>
@@ -68,80 +81,293 @@ const menuItems = [
   height: 100vh;
   width: 100vw;
   overflow: hidden;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
 }
 
 .sidebar {
-  background-color: #304156;
-  overflow-x: hidden;
-  overflow-y: auto;
+  background: linear-gradient(180deg, #0f172a 0%, #1e293b 100%);
+  color: white;
+  border-right: 1px solid rgba(255, 255, 255, 0.05);
+  display: flex;
+  flex-direction: column;
+  box-shadow: 4px 0 24px rgba(0, 0, 0, 0.1);
+  z-index: 10;
 }
 
 .logo {
-  padding: 20px;
-  text-align: center;
-  color: #fff;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 32px 24px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-.logo h2 {
-  margin: 0 0 5px 0;
-  font-size: 24px;
-  font-weight: bold;
+.logo-icon {
+  width: 40px;
+  height: 40px;
+  background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: white;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
 }
 
-.logo p {
+.logo-text h2 {
   margin: 0;
-  font-size: 12px;
-  color: #bfcbd9;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+  background: linear-gradient(to right, #fff, #94a3b8);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.logo-text p {
+  margin: 2px 0 0 0;
+  font-size: 11px;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  font-weight: 600;
 }
 
 .el-menu-vertical {
   border: none;
+  background: transparent;
+  padding: 16px;
+  flex: 1;
+}
+
+:deep(.el-menu-item) {
+  height: 50px;
+  line-height: 50px;
+  margin-bottom: 4px;
+  border-radius: 8px;
+  color: #94a3b8;
+  font-weight: 500;
+  border: 1px solid transparent;
+  transition: all 0.3s ease;
+}
+
+:deep(.el-menu-item:hover) {
+  background-color: rgba(255, 255, 255, 0.03);
+  color: #fff;
+}
+
+:deep(.el-menu-item.is-active) {
+  background: linear-gradient(90deg, rgba(59, 130, 246, 0.15) 0%, rgba(59, 130, 246, 0.05) 100%);
+  color: #60a5fa;
+  border: 1px solid rgba(59, 130, 246, 0.2);
+  box-shadow: 0 0 12px rgba(59, 130, 246, 0.1);
+}
+
+:deep(.el-menu-item .el-icon) {
+  margin-right: 12px;
+  font-size: 18px;
+}
+
+.main-wrapper {
+  background-color: #f8fafc;
+  position: relative;
 }
 
 .header {
-  background-color: #fff;
-  box-shadow: 0 1px 4px rgba(0, 21, 41, 0.08);
-  display: flex;
-  align-items: center;
-  padding: 0 20px;
-  height: 60px;
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(226, 232, 240, 0.6);
+  height: 72px;
+  padding: 0 32px;
+  position: sticky;
+  top: 0;
+  z-index: 9;
 }
 
 .header-content {
-  width: 100%;
+  height: 100%;
   display: flex;
   justify-content: space-between;
   align-items: center;
 }
 
-.header h3 {
-  margin: 0;
+.header-left {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.page-title {
   font-size: 18px;
-  color: #303133;
+  font-weight: 700;
+  color: #1e293b;
+  letter-spacing: -0.5px;
+}
+
+:deep(.el-breadcrumb__inner) {
+  font-size: 12px;
+  color: #64748b;
+}
+
+:deep(.el-breadcrumb__item:last-child .el-breadcrumb__inner) {
+  color: #3b82f6;
+  font-weight: 500;
 }
 
 .header-right {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 24px;
+}
+
+.status-tag {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  height: 32px;
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #059669;
+}
+
+.user-avatar {
+  background: linear-gradient(135deg, #f59e0b 0%, #ea580c 100%);
+  border: 2px solid #fff;
+  box-shadow: 0 2px 8px rgba(234, 88, 12, 0.2);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.2s;
+}
+
+.user-avatar:hover {
+  transform: scale(1.05);
 }
 
 .main-content {
-  background-color: #f0f2f5;
-  padding: 20px;
-  overflow-y: auto;
-  height: calc(100vh - 60px);
+  padding: 32px;
+  overflow-y: overlay;
+  scroll-behavior: smooth;
 }
 
-/* 路由过渡动画 */
-.fade-enter-active,
-.fade-leave-active {
-  transition: opacity 0.3s;
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
 }
 
-.fade-enter-from,
-.fade-leave-to {
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+/* Route Transitions */
+.fade-slide-enter-active,
+.fade-slide-leave-active {
+  transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.fade-slide-enter-from {
   opacity: 0;
+  transform: translateY(10px) scale(0.98);
+}
+
+.fade-slide-leave-to {
+  opacity: 0;
+  transform: translateY(-10px) scale(0.98);
+}
+</style>
+
+<style>
+/* Global Overrides for High-End Look */
+body {
+  margin: 0;
+  padding: 0;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Cards */
+.el-card {
+  border-radius: 12px !important;
+  border: 1px solid rgba(226, 232, 240, 0.8) !important;
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.02), 0 2px 4px -1px rgba(0, 0, 0, 0.02) !important;
+}
+
+.el-card__header {
+  padding: 16px 24px !important;
+  border-bottom: 1px solid rgba(226, 232, 240, 0.8) !important;
+}
+
+.el-card__body {
+  padding: 24px !important;
+}
+
+/* Buttons */
+.el-button {
+  border-radius: 8px !important;
+  font-weight: 500 !important;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1) !important;
+}
+
+.el-button:not(.is-circle):not(.is-round) {
+  padding: 8px 20px !important;
+}
+
+.el-button--primary {
+  background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%) !important;
+  border: none !important;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.2) !important;
+}
+
+.el-button--primary:hover {
+  transform: translateY(-1px) !important;
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.3) !important;
+}
+
+.el-button--success {
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%) !important;
+  border: none !important;
+  box-shadow: 0 4px 12px rgba(5, 150, 105, 0.2) !important;
+}
+
+/* Inputs */
+.el-input__wrapper {
+  border-radius: 8px !important;
+  box-shadow: 0 0 0 1px #e2e8f0 inset !important;
+  padding: 4px 12px !important;
+}
+
+.el-input__wrapper.is-focus {
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2) inset, 0 0 0 1px #3b82f6 inset !important;
+}
+
+/* Tables */
+.el-table {
+  --el-table-header-bg-color: #f8fafc !important;
+  --el-table-row-hover-bg-color: #f1f5f9 !important;
+  border-radius: 8px !important;
+  overflow: hidden !important;
+}
+
+.el-table th.el-table__cell {
+  font-weight: 600 !important;
+  color: #475569 !important;
+}
+
+/* Tags */
+.el-tag {
+  border-radius: 6px !important;
+  border-width: 1px !important;
 }
 </style>

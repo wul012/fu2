@@ -19,6 +19,7 @@ from .serializers import (
     CollectionRequestSerializer, TimeSeriesQuerySerializer, CorrelationRequestSerializer
 )
 from .collectors import run_collection_task
+from .report_generator import generate_timeseries_report
 
 
 def health(request):
@@ -627,4 +628,103 @@ def clear_etl_runs(request):
             deleted = ETLRun.objects.all().delete()
         return Response({'status': 'success', 'deleted_rows': deleted[0]})
     except Exception as e:
+        return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+# ===================== PDF报告生成 =====================
+
+@api_view(['POST'])
+def generate_pdf_report(request):
+    """
+    生成PDF分析报告
+    POST /api/export/report/
+    {
+        "symbol": "USDCNY=X",
+        "start_date": "2024-01-01",     # 可选
+        "end_date": "2024-12-31",       # 可选
+        "include_charts": true,          # 是否包含图表
+        "include_statistics": true       # 是否包含统计分析
+    }
+    返回: { id, file_name, file_path, file_size, file_url }
+    """
+    symbol = request.data.get('symbol')
+    start_date = request.data.get('start_date')
+    end_date = request.data.get('end_date')
+    include_charts = request.data.get('include_charts', True)
+    include_statistics = request.data.get('include_statistics', True)
+
+    if not symbol:
+        return Response({'error': 'symbol 必填'}, status=status.HTTP_400_BAD_REQUEST)
+
+    try:
+        # 查询时间序列
+        try:
+            series = TimeSeries.objects.get(symbol=symbol)
+        except TimeSeries.DoesNotExist:
+            return Response({'error': f'未找到符号 {symbol}'}, status=status.HTTP_404_NOT_FOUND)
+
+        # 查询数据
+        qs = TimeSeriesData.objects.filter(series=series)
+        if start_date:
+            qs = qs.filter(date__gte=start_date)
+        if end_date:
+            qs = qs.filter(date__lte=end_date)
+        qs = qs.order_by('date')
+
+        rows = list(qs.values('date', 'value', 'open_value', 'high_value', 'low_value', 'close_value', 'volume'))
+        if not rows:
+            return Response({'error': '所选范围内无数据'}, status=status.HTTP_400_BAD_REQUEST)
+
+        # 转换为DataFrame
+        df = pd.DataFrame(rows)
+        
+        # 准备序列信息
+        series_info = {
+            'symbol': series.symbol,
+            'name': series.name,
+            'category': series.indicator.get_category_display(),
+        }
+
+        # 生成文件名和路径
+        out_dir = 'exports'
+        os.makedirs(out_dir, exist_ok=True)
+        ts = datetime.now().strftime('%Y%m%d_%H%M%S')
+        date_part = ''
+        if start_date or end_date:
+            date_part = f"_{(start_date or 'NA').replace('-', '')}_{(end_date or 'NA').replace('-', '')}"
+        file_name = f"report_{series.symbol.replace('=', '').replace('/', '-')}{date_part}_{ts}.pdf"
+        file_path = os.path.join(out_dir, file_name)
+
+        # 生成PDF报告
+        generate_timeseries_report(df, series_info, file_path)
+
+        # 获取文件大小
+        file_size = os.path.getsize(file_path)
+
+        # 记录导出
+        exp = Export.objects.create(
+            export_type='pdf',
+            file_name=file_name,
+            file_path=file_path,
+            file_size=file_size,
+            status='completed',
+            parameters={
+                'symbol': symbol,
+                'start_date': start_date,
+                'end_date': end_date,
+                'include_charts': include_charts,
+                'include_statistics': include_statistics
+            }
+        )
+
+        return Response({
+            'id': exp.id,
+            'file_name': file_name,
+            'file_path': file_path,
+            'file_size': file_size,
+            'file_url': f"/api/export/download/?path={file_path}"
+        })
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
         return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

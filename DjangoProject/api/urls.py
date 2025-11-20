@@ -17,6 +17,7 @@ from .views import (
     list_exports,
     download_export,
     delete_export,
+    generate_pdf_report,
 )
 from .ml_views import (
     train_ml_model,
@@ -45,6 +46,7 @@ urlpatterns = [
     path('data/delete-timeseries-range/', delete_timeseries_range, name='delete-timeseries-range'),
     # 导出
     path('export/timeseries/', export_timeseries_data, name='export-timeseries'),
+    path('export/report/', generate_pdf_report, name='export-report'),
     path('export/list/', list_exports, name='export-list'),
     path('export/download/', download_export, name='export-download'),
     path('export/delete/', delete_export, name='export-delete'),
