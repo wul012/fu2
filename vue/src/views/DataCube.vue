@@ -36,7 +36,7 @@ const allSymbols = computed(() => cubeData.value.symbols.map(s => s.symbol))
 
 // AI助手
 const aiInsights = ref([])
-const showAiPanel = ref(true)
+const showAiPanel = ref(false)
 const aiAnalyzing = ref(false)
 
 // 实时统计数据
@@ -468,7 +468,15 @@ const renderChart = () => {
       },
       splitLine: {
         lineStyle: {
-          color: '#334155'
+          color: '#64748b',
+          width: 2,
+          opacity: 0.8
+        }
+      },
+      axisLine: {
+        lineStyle: {
+          color: '#94a3b8',
+          width: 2.5
         }
       }
     },
@@ -491,7 +499,15 @@ const renderChart = () => {
       },
       splitLine: {
         lineStyle: {
-          color: '#334155'
+          color: '#64748b',
+          width: 2,
+          opacity: 0.8
+        }
+      },
+      axisLine: {
+        lineStyle: {
+          color: '#94a3b8',
+          width: 2.5
         }
       }
     },
@@ -510,7 +526,15 @@ const renderChart = () => {
       },
       splitLine: {
         lineStyle: {
-          color: '#334155'
+          color: '#64748b',
+          width: 2,
+          opacity: 0.8
+        }
+      },
+      axisLine: {
+        lineStyle: {
+          color: '#94a3b8',
+          width: 2.5
         }
       }
     },
@@ -937,15 +961,15 @@ onMounted(() => {
 .data-cube-container {
   width: 100%;
   height: 100vh;
-  background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+  background: linear-gradient(135deg, #2d3748 0%, #1a202c 100%);
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
 
 .cube-header {
-  background: linear-gradient(135deg, rgba(102, 126, 234, 0.1), rgba(139, 92, 246, 0.1));
-  border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.1), rgba(139, 92, 246, 0.1));
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
   padding: 24px 32px;
   backdrop-filter: blur(10px);
 }
@@ -965,11 +989,12 @@ onMounted(() => {
 .page-title {
   font-size: 28px;
   font-weight: 700;
-  color: #f1f5f9;
+  color: #ffffff;
   display: flex;
   align-items: center;
   gap: 12px;
   margin: 0;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
 }
 
 .title-icon {
@@ -979,8 +1004,9 @@ onMounted(() => {
 
 .page-subtitle {
   font-size: 14px;
-  color: #94a3b8;
+  color: #cbd5e0;
   margin: 0;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
 }
 
 .cube-content {
@@ -993,12 +1019,13 @@ onMounted(() => {
 
 .control-panel {
   width: 320px;
-  background: rgba(30, 41, 59, 0.6);
+  background: rgba(55, 65, 81, 0.95);
   border-radius: 16px;
-  border: 1px solid rgba(148, 163, 184, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.2);
   padding: 24px;
   overflow-y: auto;
   backdrop-filter: blur(10px);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
 }
 
 .panel-section {
@@ -1008,8 +1035,9 @@ onMounted(() => {
 .section-title {
   font-size: 16px;
   font-weight: 600;
-  color: #f1f5f9;
+  color: #ffffff;
   margin: 0 0 16px 0;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
 }
 
 .timeline-controls {
@@ -1027,12 +1055,13 @@ onMounted(() => {
 
 .chart-wrapper {
   flex: 1;
-  background: rgba(30, 41, 59, 0.6);
+  background: rgba(30, 41, 59, 0.8);
   border-radius: 16px;
-  border: 1px solid rgba(148, 163, 184, 0.1);
+  border: 2px solid rgba(99, 102, 241, 0.3);
   padding: 24px;
   position: relative;
   backdrop-filter: blur(10px);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
 }
 
 .chart-container {
@@ -1048,7 +1077,7 @@ onMounted(() => {
   background: rgba(15, 23, 42, 0.9);
   padding: 16px 20px;
   border-radius: 12px;
-  border: 1px solid rgba(148, 163, 184, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.2);
   backdrop-filter: blur(10px);
 }
 
@@ -1074,13 +1103,14 @@ onMounted(() => {
   position: absolute;
   bottom: 100px;
   left: 24px;
-  background: rgba(15, 23, 42, 0.75);
-  padding: 6px 8px;
-  border-radius: 6px;
-  border: 1px solid rgba(148, 163, 184, 0.2);
-  min-width: 154px;
-  backdrop-filter: blur(10px);
+  background: rgba(30, 41, 59, 0.9);
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  min-width: 160px;
   pointer-events: auto;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
 }
 
 .stats-panel h4 {
@@ -1127,9 +1157,26 @@ onMounted(() => {
 }
 
 .filter-actions {
-  margin-top: 8px;
+  margin-top: 12px;
   display: flex;
   justify-content: space-between;
+  gap: 8px;
+}
+
+.filter-actions :deep(.el-button) {
+  flex: 1;
+  background: rgba(99, 102, 241, 0.15) !important;
+  border: 1px solid rgba(99, 102, 241, 0.4) !important;
+  color: #a5b4fc !important;
+  font-weight: 500;
+  transition: all 0.3s ease;
+}
+
+.filter-actions :deep(.el-button:hover) {
+  background: rgba(99, 102, 241, 0.25) !important;
+  border-color: rgba(99, 102, 241, 0.6) !important;
+  color: #c7d2fe !important;
+  transform: translateY(-1px);
 }
 
 .header-actions {
@@ -1141,14 +1188,16 @@ onMounted(() => {
   position: absolute;
   bottom: 100px;
   right: 24px;
-  background: rgba(15, 23, 42, 0.75);
-  padding: 6px 8px;
-  border-radius: 6px;
-  border: 1px solid rgba(148, 163, 184, 0.2);
-  max-width: 140px;
-  max-height: 140px;
+  background: rgba(30, 41, 59, 0.9);
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  max-width: 160px;
+  max-height: 200px;
   overflow-y: auto;
   pointer-events: auto;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
 }
 
 .legend-panel h4 {
@@ -1376,5 +1425,32 @@ onMounted(() => {
 .ai-toggle-btn:hover {
   background: linear-gradient(135deg, #7c3aed, #2563eb);
   transform: scale(1.05);
+}
+
+/* Element Plus组件样式覆盖 - 增强可见性 */
+.control-panel :deep(.el-form-item__label) {
+  color: #f8fafc !important;
+  font-weight: 500 !important;
+  font-size: 14px !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+
+.control-panel :deep(.el-switch__label) {
+  color: #f8fafc !important;
+  font-weight: 500 !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+
+.control-panel :deep(.el-switch__label.is-active) {
+  color: #ffffff !important;
+}
+
+.control-panel :deep(.el-radio__label) {
+  color: #f8fafc !important;
+  font-weight: 500 !important;
+}
+
+.control-panel :deep(.el-divider) {
+  border-color: rgba(255, 255, 255, 0.15) !important;
 }
 </style>
