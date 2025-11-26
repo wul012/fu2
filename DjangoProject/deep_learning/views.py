@@ -1,0 +1,260 @@
+"""
+深度学习模块 API 视图
+提供 LSTM 训练、预测、解释的接口
+"""
+import os
+import logging
+from rest_framework.decorators import api_view
+from rest_framework.response import Response
+from rest_framework import status
+
+from .trainer import train_lstm_pipeline, DL_MODELS_DIR
+from .explainer import ModelExplainer, list_available_models, get_model_details
+
+logger = logging.getLogger(__name__)
+
+
+@api_view(['POST'])
+def train_lstm(request):
+    """
+    训练 LSTM 模型
+    
+    POST /api/dl/train/
+    {
+        "symbols": ["USDCNY=X", "DX-Y.NYB", "GC=F"],
+        "target_symbol": "USDCNY=X",
+        "config": {
+            "start_date": "2023-01-01",
+            "seq_len": 20,
+            "hidden_size": 64,
+            "num_layers": 2,
+            "dropout": 0.2,
+            "epochs": 100,
+            "learning_rate": 0.001,
+            "batch_size": 32,
+            "horizon": 5,
+            "label_threshold": 0.001
+        }
+    }
+    """
+    try:
+        symbols = request.data.get('symbols', ['USDCNY=X', 'DX-Y.NYB'])
+        target_symbol = request.data.get('target_symbol', 'USDCNY=X')
+        user_config = request.data.get('config', {})
+        
+        if target_symbol not in symbols:
+            symbols.append(target_symbol)
+        
+        # 合并配置
+        config = {
+            'symbols': symbols,
+            'target_symbol': target_symbol,
+            'start_date': user_config.get('start_date', '2023-01-01'),
+            'seq_len': user_config.get('seq_len', 20),
+            'hidden_size': user_config.get('hidden_size', 64),
+            'num_layers': user_config.get('num_layers', 2),
+            'dropout': user_config.get('dropout', 0.2),
+            'epochs': user_config.get('epochs', 100),
+            'learning_rate': user_config.get('learning_rate', 0.001),
+            'batch_size': user_config.get('batch_size', 32),
+            'early_stopping': user_config.get('early_stopping', 15),
+            'horizon': user_config.get('horizon', 5),
+            'label_threshold': user_config.get('label_threshold', 0.001),
+            'ret_lags': user_config.get('ret_lags', [1, 2, 3, 5]),
+            'ret_ma_windows': user_config.get('ret_ma_windows', [5, 10, 20])
+        }
+        
+        logger.info(f"开始训练 LSTM: {target_symbol}")
+        
+        # 训练
+        result = train_lstm_pipeline(config)
+        
+        return Response(result, status=status.HTTP_201_CREATED)
+    
+    except Exception as e:
+        logger.error(f"LSTM 训练失败: {e}", exc_info=True)
+        return Response({
+            'error': str(e)
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@api_view(['GET'])
+def list_models(request):
+    """
+    列出所有深度学习模型
+    
+    GET /api/dl/models/
+    """
+    try:
+        # 调试信息
+        import os
+        debug_path = DL_MODELS_DIR
+        debug_exists = os.path.exists(debug_path)
+        debug_files = os.listdir(debug_path) if debug_exists else []
+        
+        models = list_available_models()
+        return Response({
+            'models': models,
+            'count': len(models),
+            '_debug': {
+                'path': debug_path,
+                'exists': debug_exists,
+                'files': debug_files
+            }
+        })
+    except Exception as e:
+        logger.error(f"列出模型失败: {e}", exc_info=True)
+        return Response({
+            'error': str(e)
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@api_view(['GET'])
+def model_detail(request, model_name):
+    """
+    获取模型详情
+    
+    GET /api/dl/models/<model_name>/
+    """
+    try:
+        model_path = os.path.join(DL_MODELS_DIR, f"{model_name}.pt")
+        details = get_model_details(model_path)
+        return Response(details)
+    except FileNotFoundError as e:
+        return Response({
+            'error': str(e)
+        }, status=status.HTTP_404_NOT_FOUND)
+    except Exception as e:
+        logger.error(f"获取模型详情失败: {e}", exc_info=True)
+        return Response({
+            'error': str(e)
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@api_view(['DELETE'])
+def delete_model(request, model_name):
+    """
+    删除模型
+    
+    DELETE /api/dl/models/<model_name>/
+    """
+    try:
+        model_path = os.path.join(DL_MODELS_DIR, f"{model_name}.pt")
+        
+        if not os.path.exists(model_path):
+            return Response({
+                'error': f'模型不存在: {model_name}'
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        os.remove(model_path)
+        logger.info(f"模型已删除: {model_name}")
+        
+        return Response({
+            'status': 'success',
+            'message': f'模型 {model_name} 已删除'
+        })
+    except Exception as e:
+        logger.error(f"删除模型失败: {e}", exc_info=True)
+        return Response({
+            'error': str(e)
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@api_view(['POST'])
+def predict(request):
+    """
+    使用模型进行预测
+    
+    POST /api/dl/predict/
+    {
+        "model_path": "dl_models/lstm_USDCNYX_20241126.pt"
+    }
+    """
+    try:
+        model_path = request.data.get('model_path')
+        
+        if not model_path:
+            return Response({
+                'error': '缺少 model_path 参数'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        if not os.path.exists(model_path):
+            return Response({
+                'error': f'模型不存在: {model_path}'
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        explainer = ModelExplainer(model_path)
+        result = explainer.predict_with_explanation()
+        
+        return Response(result)
+    
+    except Exception as e:
+        logger.error(f"预测失败: {e}", exc_info=True)
+        return Response({
+            'error': str(e)
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@api_view(['POST'])
+def explain(request):
+    """
+    获取模型决策解释（用于粒子流可视化）
+    
+    POST /api/dl/explain/
+    {
+        "model_path": "dl_models/lstm_USDCNYX_20241126.pt"
+    }
+    """
+    try:
+        model_path = request.data.get('model_path')
+        
+        if not model_path:
+            return Response({
+                'error': '缺少 model_path 参数'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        if not os.path.exists(model_path):
+            return Response({
+                'error': f'模型不存在: {model_path}'
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        explainer = ModelExplainer(model_path)
+        result = explainer.predict_with_explanation()
+        
+        return Response(result)
+    
+    except Exception as e:
+        logger.error(f"解释失败: {e}", exc_info=True)
+        return Response({
+            'error': str(e)
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@api_view(['GET'])
+def get_network_structure(request, model_name):
+    """
+    获取网络结构（用于静态可视化）
+    
+    GET /api/dl/structure/<model_name>/
+    """
+    try:
+        model_path = os.path.join(DL_MODELS_DIR, f"{model_name}.pt")
+        
+        if not os.path.exists(model_path):
+            return Response({
+                'error': f'模型不存在: {model_name}'
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        explainer = ModelExplainer(model_path)
+        result = explainer.predict_with_explanation()
+        
+        return Response({
+            'network_structure': result['network_structure'],
+            'model_info': result['model_info']
+        })
+    
+    except Exception as e:
+        logger.error(f"获取网络结构失败: {e}", exc_info=True)
+        return Response({
+            'error': str(e)
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

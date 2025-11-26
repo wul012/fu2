@@ -1,0 +1,1067 @@
+<script setup>
+import { ref, reactive, onMounted, onBeforeUnmount, computed, watch, nextTick } from 'vue'
+import { ElMessage } from 'element-plus'
+import * as echarts from 'echarts'
+import axios from 'axios'
+
+const API_BASE = 'http://127.0.0.1:8000/api/dl'
+
+// 状态
+const loading = ref(false)
+const training = ref(false)
+const predicting = ref(false)
+const models = ref([])
+const selectedModel = ref(null)
+const explainResult = ref(null)
+
+// 训练配置
+const trainForm = reactive({
+  symbols: ['USDCNY=X', 'DX-Y.NYB'],
+  target_symbol: 'USDCNY=X',
+  config: {
+    start_date: '2023-01-01',
+    seq_len: 20,
+    hidden_size: 64,
+    num_layers: 2,
+    dropout: 0.2,
+    epochs: 100,
+    learning_rate: 0.001,
+    batch_size: 32,
+    horizon: 5,
+    label_threshold: 0.001
+  }
+})
+
+// 符号选项
+const symbolOptions = [
+  { value: 'USDCNY=X', label: '美元/人民币' },
+  { value: 'DX-Y.NYB', label: '美元指数' },
+  { value: 'GC=F', label: '黄金期货' },
+  { value: 'CL=F', label: '原油期货' },
+  { value: 'EURUSD=X', label: '欧元/美元' }
+]
+
+// 图表引用
+const networkChartRef = ref(null)
+const lossChartRef = ref(null)
+const importanceChartRef = ref(null)
+let networkChart = null
+let lossChart = null
+let importanceChart = null
+
+// 粒子动画
+const particleCanvasRef = ref(null)
+let animationId = null
+let particles = []
+
+// 加载模型列表
+const loadModels = async () => {
+  try {
+    const res = await axios.get(`${API_BASE}/models/`)
+    models.value = res.data.models || []
+  } catch (error) {
+    console.error('加载模型失败:', error)
+  }
+}
+
+// 训练模型
+const handleTrain = async () => {
+  if (trainForm.symbols.length < 1) {
+    ElMessage.warning('请至少选择1个数据符号')
+    return
+  }
+
+  training.value = true
+  
+  try {
+    const res = await axios.post(`${API_BASE}/train/`, {
+      symbols: trainForm.symbols,
+      target_symbol: trainForm.target_symbol,
+      config: trainForm.config
+    })
+
+    ElMessage.success('LSTM 模型训练完成！')
+    
+    // 显示训练结果
+    if (res.data.history) {
+      renderLossChart(res.data.history)
+    }
+    
+    // 刷新模型列表
+    await loadModels()
+    
+  } catch (error) {
+    console.error('训练失败:', error)
+    ElMessage.error(error.response?.data?.error || '训练失败')
+  } finally {
+    training.value = false
+  }
+}
+
+// 选择模型进行预测
+const selectModel = async (model) => {
+  selectedModel.value = model
+  predicting.value = true
+  
+  try {
+    const res = await axios.post(`${API_BASE}/explain/`, {
+      model_path: model.path
+    })
+    
+    explainResult.value = res.data
+    
+    // 渲染可视化
+    await nextTick()
+    renderNetworkChart(res.data.network_structure)
+    renderImportanceChart(res.data.feature_importance)
+    startParticleAnimation(res.data.particle_flow)
+    
+  } catch (error) {
+    console.error('预测失败:', error)
+    ElMessage.error(error.response?.data?.error || '预测失败')
+  } finally {
+    predicting.value = false
+  }
+}
+
+// 渲染损失曲线
+const renderLossChart = (history) => {
+  if (!lossChartRef.value) return
+  
+  if (!lossChart) {
+    lossChart = echarts.init(lossChartRef.value)
+  }
+
+  const option = {
+    backgroundColor: 'transparent',
+    title: {
+      text: '训练过程',
+      textStyle: { color: '#e2e8f0', fontSize: 14 }
+    },
+    tooltip: { trigger: 'axis' },
+    legend: {
+      data: ['训练损失', '验证损失'],
+      textStyle: { color: '#94a3b8' }
+    },
+    grid: { left: '10%', right: '5%', bottom: '15%' },
+    xAxis: {
+      type: 'category',
+      data: history.train_loss.map((_, i) => i + 1),
+      axisLine: { lineStyle: { color: '#475569' } },
+      axisLabel: { color: '#94a3b8' }
+    },
+    yAxis: {
+      type: 'value',
+      axisLine: { lineStyle: { color: '#475569' } },
+      axisLabel: { color: '#94a3b8' },
+      splitLine: { lineStyle: { color: '#334155' } }
+    },
+    series: [
+      {
+        name: '训练损失',
+        type: 'line',
+        data: history.train_loss,
+        smooth: true,
+        lineStyle: { color: '#3b82f6' },
+        itemStyle: { color: '#3b82f6' }
+      },
+      {
+        name: '验证损失',
+        type: 'line',
+        data: history.val_loss,
+        smooth: true,
+        lineStyle: { color: '#f59e0b' },
+        itemStyle: { color: '#f59e0b' }
+      }
+    ]
+  }
+
+  lossChart.setOption(option)
+}
+
+// 渲染网络结构图
+const renderNetworkChart = (structure) => {
+  if (!networkChartRef.value || !structure) return
+
+  if (!networkChart) {
+    networkChart = echarts.init(networkChartRef.value)
+  }
+
+  const nodes = []
+  const links = []
+  const categories = []
+
+  // 生成节点
+  structure.layers.forEach((layer, layerIdx) => {
+    categories.push({ name: layer.name })
+    
+    const nodeCount = Math.min(layer.size, 8) // 限制显示节点数
+    for (let i = 0; i < nodeCount; i++) {
+      const activation = layer.activations ? layer.activations[i] || 0 : 0.5
+      nodes.push({
+        id: `${layerIdx}-${i}`,
+        name: layer.labels ? layer.labels[i] : `${layer.name}_${i}`,
+        x: layerIdx * 150,
+        y: (i - nodeCount / 2) * 40,
+        symbolSize: 15 + Math.abs(activation) * 20,
+        category: layerIdx,
+        value: activation,
+        itemStyle: {
+          color: activation > 0 
+            ? `rgba(34, 197, 94, ${0.3 + Math.abs(activation) * 0.7})`
+            : `rgba(239, 68, 68, ${0.3 + Math.abs(activation) * 0.7})`
+        }
+      })
+    }
+  })
+
+  // 生成连接
+  for (let l = 0; l < structure.layers.length - 1; l++) {
+    const sourceCount = Math.min(structure.layers[l].size, 8)
+    const targetCount = Math.min(structure.layers[l + 1].size, 8)
+    
+    for (let s = 0; s < sourceCount; s++) {
+      for (let t = 0; t < targetCount; t++) {
+        if (Math.random() > 0.5) { // 随机显示部分连接
+          links.push({
+            source: `${l}-${s}`,
+            target: `${l + 1}-${t}`,
+            lineStyle: {
+              width: Math.random() * 2 + 0.5,
+              opacity: 0.3,
+              curveness: 0.1
+            }
+          })
+        }
+      }
+    }
+  }
+
+  const option = {
+    backgroundColor: 'transparent',
+    tooltip: {
+      confine: true,
+      formatter: (params) => {
+        if (params.dataType === 'node') {
+          return `${params.name}<br/>激活值: ${params.value?.toFixed(4) || 'N/A'}`
+        }
+        return ''
+      }
+    },
+    series: [{
+      type: 'graph',
+      layout: 'none',
+      data: nodes,
+      links: links,
+      categories: categories,
+      roam: true,
+      label: {
+        show: false,
+        position: 'bottom',
+        fontSize: 9,
+        color: '#94a3b8'
+      },
+      lineStyle: {
+        color: '#667eea'
+      },
+      emphasis: {
+        focus: 'adjacency',
+        label: {
+          show: true,
+          fontSize: 10,
+          color: '#e2e8f0'
+        },
+        lineStyle: {
+          width: 3
+        }
+      }
+    }]
+  }
+
+  networkChart.setOption(option)
+}
+
+// 渲染特征重要性图
+const renderImportanceChart = (importance) => {
+  if (!importanceChartRef.value || !importance) return
+
+  if (!importanceChart) {
+    importanceChart = echarts.init(importanceChartRef.value)
+  }
+
+  const entries = Object.entries(importance).slice(0, 10)
+  const names = entries.map(([name]) => name.replace(/_/g, ' ').substring(0, 12))
+  const values = entries.map(([, value]) => (value * 100).toFixed(2))
+
+  const option = {
+    backgroundColor: 'transparent',
+    title: {
+      text: '特征贡献度 Top 10',
+      textStyle: { color: '#e2e8f0', fontSize: 14 }
+    },
+    tooltip: {
+      trigger: 'axis',
+      confine: true,
+      axisPointer: { type: 'shadow' }
+    },
+    grid: { left: '40%', right: '18%', bottom: '3%', top: '18%', containLabel: false },
+    xAxis: {
+      type: 'value',
+      axisLine: { show: false },
+      axisLabel: { show: false },
+      splitLine: { show: false }
+    },
+    yAxis: {
+      type: 'category',
+      data: names.reverse(),
+      axisLine: { lineStyle: { color: '#475569' } },
+      axisLabel: { color: '#94a3b8', fontSize: 10 }
+    },
+    series: [{
+      type: 'bar',
+      data: values.reverse(),
+      itemStyle: {
+        color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [
+          { offset: 0, color: '#667eea' },
+          { offset: 1, color: '#764ba2' }
+        ])
+      },
+      label: {
+        show: true,
+        position: 'right',
+        color: '#e2e8f0',
+        formatter: '{c}%'
+      }
+    }]
+  }
+
+  importanceChart.setOption(option)
+}
+
+// 粒子动画
+const startParticleAnimation = (flowData) => {
+  if (!particleCanvasRef.value || !flowData) return
+
+  const canvas = particleCanvasRef.value
+  const ctx = canvas.getContext('2d')
+  
+  // 设置画布大小
+  canvas.width = canvas.offsetWidth * 2
+  canvas.height = canvas.offsetHeight * 2
+  ctx.scale(2, 2)
+
+  const width = canvas.offsetWidth
+  const height = canvas.offsetHeight
+
+  // 停止之前的动画
+  if (animationId) {
+    cancelAnimationFrame(animationId)
+  }
+
+  // 初始化粒子
+  particles = flowData.particles.map(p => ({
+    ...p,
+    progress: Math.random(),
+    pathIndex: 0
+  }))
+
+  const prediction = explainResult.value?.prediction
+  const isUp = prediction?.direction === 'up'
+
+  // 动画循环
+  const animate = () => {
+    ctx.clearRect(0, 0, width, height)
+
+    // 绘制背景网格
+    ctx.strokeStyle = 'rgba(71, 85, 105, 0.3)'
+    ctx.lineWidth = 0.5
+    for (let x = 0; x < width; x += 30) {
+      ctx.beginPath()
+      ctx.moveTo(x, 0)
+      ctx.lineTo(x, height)
+      ctx.stroke()
+    }
+    for (let y = 0; y < height; y += 30) {
+      ctx.beginPath()
+      ctx.moveTo(0, y)
+      ctx.lineTo(width, y)
+      ctx.stroke()
+    }
+
+    // 绘制网络层指示
+    const layers = ['输入', 'LSTM', 'Dense', '输出']
+    ctx.fillStyle = '#94a3b8'
+    ctx.font = '12px sans-serif'
+    ctx.textAlign = 'center'
+    layers.forEach((layer, i) => {
+      const x = (i + 0.5) * (width / 4)
+      ctx.fillText(layer, x, 20)
+    })
+
+    // 绘制决策区域
+    const upY = height * 0.25
+    const downY = height * 0.75
+
+    // 上涨区域
+    const upGradient = ctx.createRadialGradient(width - 40, upY, 0, width - 40, upY, 60)
+    upGradient.addColorStop(0, 'rgba(34, 197, 94, 0.4)')
+    upGradient.addColorStop(1, 'rgba(34, 197, 94, 0)')
+    ctx.fillStyle = upGradient
+    ctx.beginPath()
+    ctx.arc(width - 40, upY, 60, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.fillStyle = '#22c55e'
+    ctx.font = 'bold 14px sans-serif'
+    ctx.fillText('看涨', width - 40, upY + 5)
+
+    // 下跌区域
+    const downGradient = ctx.createRadialGradient(width - 40, downY, 0, width - 40, downY, 60)
+    downGradient.addColorStop(0, 'rgba(239, 68, 68, 0.4)')
+    downGradient.addColorStop(1, 'rgba(239, 68, 68, 0)')
+    ctx.fillStyle = downGradient
+    ctx.beginPath()
+    ctx.arc(width - 40, downY, 60, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.fillStyle = '#ef4444'
+    ctx.fillText('看跌', width - 40, downY + 5)
+
+    // 更新和绘制粒子
+    particles.forEach(particle => {
+      // 更新进度
+      particle.progress += particle.speed * 0.005
+      if (particle.progress > 1) {
+        particle.progress = 0
+      }
+
+      // 计算位置
+      const pathProgress = particle.progress
+      const x = pathProgress * (width - 80) + 40
+      
+      // Y 位置：开始随机，结束时收敛到目标
+      const startY = height * (0.3 + particle.id % 10 * 0.04)
+      const targetY = isUp ? upY : downY
+      let y
+      
+      if (pathProgress < 0.7) {
+        // 前 70%：波动前进
+        y = startY + Math.sin(pathProgress * Math.PI * 4 + particle.id) * 30
+      } else {
+        // 后 30%：收敛到目标
+        const t = (pathProgress - 0.7) / 0.3
+        y = startY + Math.sin(pathProgress * Math.PI * 4 + particle.id) * 30 * (1 - t) + targetY * t
+      }
+
+      // 颜色渐变
+      const colorProgress = pathProgress
+      const r = Math.floor(100 + colorProgress * (isUp ? -66 : 139))
+      const g = Math.floor(102 + colorProgress * (isUp ? 95 : -34))
+      const b = Math.floor(241 + colorProgress * (isUp ? -147 : -173))
+
+      // 绘制粒子
+      ctx.beginPath()
+      ctx.arc(x, y, particle.size, 0, Math.PI * 2)
+      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.8)`
+      ctx.fill()
+
+      // 拖尾效果
+      ctx.beginPath()
+      ctx.moveTo(x, y)
+      ctx.lineTo(x - 20 * particle.speed, y)
+      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, 0.3)`
+      ctx.lineWidth = particle.size * 0.5
+      ctx.stroke()
+    })
+
+    animationId = requestAnimationFrame(animate)
+  }
+
+  animate()
+}
+
+// 删除模型
+const handleDelete = async (model) => {
+  try {
+    await axios.delete(`${API_BASE}/models/${model.name}/delete/`)
+    ElMessage.success('模型已删除')
+    await loadModels()
+    if (selectedModel.value?.name === model.name) {
+      selectedModel.value = null
+      explainResult.value = null
+    }
+  } catch (error) {
+    ElMessage.error('删除失败')
+  }
+}
+
+// 格式化日期
+const formatDate = (dateStr) => {
+  if (!dateStr) return '-'
+  return new Date(dateStr).toLocaleString('zh-CN')
+}
+
+// 格式化指标
+const formatMetric = (value) => {
+  if (value === undefined || value === null) return '-'
+  return (value * 100).toFixed(2) + '%'
+}
+
+// 生命周期
+onMounted(() => {
+  loadModels()
+  
+  window.addEventListener('resize', () => {
+    networkChart?.resize()
+    lossChart?.resize()
+    importanceChart?.resize()
+  })
+})
+
+onBeforeUnmount(() => {
+  if (animationId) {
+    cancelAnimationFrame(animationId)
+  }
+  networkChart?.dispose()
+  lossChart?.dispose()
+  importanceChart?.dispose()
+})
+</script>
+
+<template>
+  <div class="decision-flow-container">
+    <!-- 顶部标题 -->
+    <div class="page-header">
+      <div class="header-content">
+        <div class="title-section">
+          <h1 class="page-title">
+            <span class="title-icon">🌊</span>
+            AI 决策流
+          </h1>
+          <p class="page-subtitle">Neural Decision Flow - LSTM 深度学习可视化</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="main-content">
+      <!-- 左侧：训练配置 & 模型列表 -->
+      <div class="left-panel">
+        <!-- 训练配置 -->
+        <div class="panel-card">
+          <h3 class="panel-title">
+            <el-icon><Setting /></el-icon>
+            训练配置
+          </h3>
+          
+          <el-form label-position="top" size="small">
+            <el-form-item label="目标符号">
+              <el-select v-model="trainForm.target_symbol" style="width: 100%">
+                <el-option
+                  v-for="opt in symbolOptions"
+                  :key="opt.value"
+                  :label="opt.label"
+                  :value="opt.value"
+                />
+              </el-select>
+            </el-form-item>
+
+            <el-form-item label="特征符号">
+              <el-select v-model="trainForm.symbols" multiple collapse-tags style="width: 100%">
+                <el-option
+                  v-for="opt in symbolOptions"
+                  :key="opt.value"
+                  :label="opt.label"
+                  :value="opt.value"
+                />
+              </el-select>
+            </el-form-item>
+
+            <el-row :gutter="10">
+              <el-col :span="12">
+                <el-form-item label="序列长度">
+                  <el-input-number v-model="trainForm.config.seq_len" :min="5" :max="50" size="small" style="width: 100%" />
+                </el-form-item>
+              </el-col>
+              <el-col :span="12">
+                <el-form-item label="隐藏层">
+                  <el-input-number v-model="trainForm.config.hidden_size" :min="16" :max="256" :step="16" size="small" style="width: 100%" />
+                </el-form-item>
+              </el-col>
+            </el-row>
+
+            <el-row :gutter="10">
+              <el-col :span="12">
+                <el-form-item label="LSTM层数">
+                  <el-input-number v-model="trainForm.config.num_layers" :min="1" :max="4" size="small" style="width: 100%" />
+                </el-form-item>
+              </el-col>
+              <el-col :span="12">
+                <el-form-item label="训练轮数">
+                  <el-input-number v-model="trainForm.config.epochs" :min="10" :max="500" :step="10" size="small" style="width: 100%" />
+                </el-form-item>
+              </el-col>
+            </el-row>
+
+            <el-form-item label="预测周期 (天)">
+              <el-slider v-model="trainForm.config.horizon" :min="1" :max="30" show-input size="small" />
+            </el-form-item>
+
+            <el-button type="primary" @click="handleTrain" :loading="training" style="width: 100%; margin-top: 10px;">
+              <el-icon v-if="!training"><VideoPlay /></el-icon>
+              {{ training ? '训练中...' : '开始训练' }}
+            </el-button>
+          </el-form>
+        </div>
+
+        <!-- 模型列表 -->
+        <div class="panel-card model-panel">
+          <h3 class="panel-title">
+            <el-icon><Cpu /></el-icon>
+            模型列表
+          </h3>
+          
+          <div v-if="models.length === 0" class="empty-tip">
+            暂无模型，请先训练
+          </div>
+          
+          <div v-else class="model-list">
+            <div
+              v-for="model in models"
+              :key="model.name"
+              class="model-item"
+              :class="{ active: selectedModel?.name === model.name }"
+              @click="selectModel(model)"
+            >
+              <div class="model-info">
+                <div class="model-name">{{ model.name }}</div>
+                <div class="model-meta">
+                  <span>F1: {{ formatMetric(model.metrics?.f1) }}</span>
+                  <span>{{ model.feature_count }} 特征</span>
+                </div>
+              </div>
+              <el-button
+                type="danger"
+                size="small"
+                circle
+                @click.stop="handleDelete(model)"
+              >
+                <el-icon><Delete /></el-icon>
+              </el-button>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- 右侧：可视化区域 -->
+      <div class="right-panel">
+        <!-- 粒子流动画 -->
+        <div class="visualization-card main-viz">
+          <div class="viz-header">
+            <h3>
+              <span class="glow-text">决策粒子流</span>
+            </h3>
+            <div v-if="explainResult" class="prediction-badge" :class="explainResult.prediction?.direction">
+              <span class="direction">{{ explainResult.prediction?.direction === 'up' ? '↑ 看涨' : '↓ 看跌' }}</span>
+              <span class="probability">{{ (explainResult.prediction?.probability * 100).toFixed(1) }}%</span>
+            </div>
+          </div>
+          
+          <div class="particle-container">
+            <canvas ref="particleCanvasRef" class="particle-canvas"></canvas>
+            <div v-if="!explainResult && !predicting" class="placeholder">
+              <el-icon class="placeholder-icon"><Connection /></el-icon>
+              <p>选择模型以查看决策流</p>
+            </div>
+            <div v-if="predicting" class="loading-overlay">
+              <el-icon class="is-loading"><Loading /></el-icon>
+              <p>分析中...</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- 下方三栏统一布局 -->
+        <div class="bottom-row">
+          <!-- 训练曲线 -->
+          <div class="visualization-card">
+            <h3>训练曲线</h3>
+            <div ref="lossChartRef" class="chart-container">
+              <div v-if="!lossChart" class="chart-placeholder">
+                <span>训练后显示</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 网络结构 -->
+          <div class="visualization-card">
+            <h3>神经网络结构</h3>
+            <div ref="networkChartRef" class="chart-container">
+              <div v-if="!explainResult" class="chart-placeholder">
+                <span>选择模型查看</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 特征重要性 -->
+          <div class="visualization-card">
+            <h3>特征贡献度</h3>
+            <div ref="importanceChartRef" class="chart-container">
+              <div v-if="!explainResult" class="chart-placeholder">
+                <span>选择模型查看</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.decision-flow-container {
+  width: 100%;
+  min-height: calc(100vh - 72px);
+  background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, #0f172a 100%);
+  padding: 24px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  border-radius: 16px;
+}
+
+.page-header {
+  margin-bottom: 20px;
+  flex-shrink: 0;
+}
+
+.header-content {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.page-title {
+  font-size: 28px;
+  font-weight: 700;
+  color: #ffffff;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.title-icon {
+  font-size: 32px;
+}
+
+.page-subtitle {
+  color: #94a3b8;
+  margin: 5px 0 0;
+  font-size: 14px;
+}
+
+.main-content {
+  display: flex;
+  gap: 20px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.left-panel {
+  width: 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  min-height: 0;
+}
+
+.left-panel > .panel-card:first-child {
+  flex-shrink: 1;
+  max-height: 50%;
+  overflow-y: auto;
+}
+
+.model-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 150px;
+  overflow: hidden;
+}
+
+.right-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+.panel-card {
+  background: rgba(30, 41, 59, 0.8);
+  border-radius: 12px;
+  padding: 16px;
+  border: 1px solid rgba(148, 163, 184, 0.1);
+  flex-shrink: 0; /* 训练配置区域不收缩 */
+}
+
+.panel-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #e2e8f0;
+  margin: 0 0 15px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.visualization-card {
+  background: rgba(30, 41, 59, 0.8);
+  border-radius: 16px;
+  padding: 20px;
+  border: 1px solid rgba(148, 163, 184, 0.1);
+  backdrop-filter: blur(10px);
+}
+
+.visualization-card h3 {
+  font-size: 16px;
+  font-weight: 600;
+  color: #e2e8f0;
+  margin: 0 0 15px;
+}
+
+.visualization-card.main-viz {
+  flex: 1;
+  min-height: 350px;
+}
+
+.viz-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 15px;
+}
+
+.viz-header h3 {
+  margin: 0;
+}
+
+.glow-text {
+  background: linear-gradient(90deg, #667eea, #764ba2, #f093fb);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  animation: glow 2s ease-in-out infinite alternate;
+}
+
+@keyframes glow {
+  from { filter: drop-shadow(0 0 5px rgba(102, 126, 234, 0.5)); }
+  to { filter: drop-shadow(0 0 15px rgba(102, 126, 234, 0.8)); }
+}
+
+.prediction-badge {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 16px;
+  border-radius: 20px;
+  font-weight: 600;
+}
+
+.prediction-badge.up {
+  background: rgba(34, 197, 94, 0.2);
+  border: 1px solid #22c55e;
+  color: #22c55e;
+}
+
+.prediction-badge.down {
+  background: rgba(239, 68, 68, 0.2);
+  border: 1px solid #ef4444;
+  color: #ef4444;
+}
+
+.prediction-badge .direction {
+  font-size: 16px;
+}
+
+.prediction-badge .probability {
+  font-size: 20px;
+}
+
+.particle-container {
+  position: relative;
+  height: calc(100% - 50px);
+  min-height: 280px;
+  background: rgba(15, 23, 42, 0.5);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.particle-canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.placeholder {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  color: #64748b;
+}
+
+.placeholder-icon {
+  font-size: 48px;
+  margin-bottom: 10px;
+}
+
+.loading-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 23, 42, 0.8);
+  color: #94a3b8;
+}
+
+.loading-overlay .el-icon {
+  font-size: 32px;
+  margin-bottom: 10px;
+}
+
+.bottom-row {
+  display: flex;
+  gap: 15px;
+  height: 300px;
+  min-height: 300px;
+}
+
+.bottom-row .visualization-card {
+  flex: 1;
+  min-width: 0; /* 防止 flex 子元素溢出 */
+  overflow: hidden;
+}
+
+.bottom-row .visualization-card h3 {
+  font-size: 14px;
+  margin-bottom: 10px;
+}
+
+.chart-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.bottom-row .chart-container {
+  height: calc(100% - 40px);
+}
+
+.chart-container {
+  height: calc(100% - 30px);
+  min-height: 200px;
+}
+
+.model-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  overflow-y: auto;
+  min-height: 100px;
+  max-height: 100%;
+}
+
+.model-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 12px;
+  background: rgba(51, 65, 85, 0.5);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.2s;
+  border: 1px solid transparent;
+}
+
+.model-item:hover {
+  background: rgba(71, 85, 105, 0.5);
+}
+
+.model-item.active {
+  border-color: #667eea;
+  background: rgba(102, 126, 234, 0.1);
+}
+
+.model-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: #e2e8f0;
+  margin-bottom: 4px;
+}
+
+.model-meta {
+  font-size: 11px;
+  color: #94a3b8;
+  display: flex;
+  gap: 10px;
+}
+
+.empty-tip {
+  text-align: center;
+  color: #64748b;
+  padding: 20px;
+  font-size: 13px;
+}
+
+/* Element Plus 样式覆盖 */
+:deep(.el-form-item) {
+  margin-bottom: 12px;
+}
+
+:deep(.el-form-item__label) {
+  color: #e2e8f0 !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+}
+
+:deep(.el-input__wrapper),
+:deep(.el-select__wrapper),
+:deep(.el-input-number) {
+  background: rgba(51, 65, 85, 0.5) !important;
+  border-color: rgba(71, 85, 105, 0.5) !important;
+}
+
+:deep(.el-input__inner) {
+  color: #e2e8f0 !important;
+}
+
+:deep(.el-select__placeholder),
+:deep(.el-select__selected-item),
+:deep(.el-select .el-select__wrapper),
+:deep(.el-select .el-select__selection) {
+  color: #ffffff !important;
+}
+
+:deep(.el-tag) {
+  background: rgba(102, 126, 234, 0.3) !important;
+  border-color: rgba(102, 126, 234, 0.5) !important;
+  color: #ffffff !important;
+}
+
+:deep(.el-slider__runway) {
+  background: rgba(71, 85, 105, 0.5);
+}
+
+:deep(.el-slider__bar) {
+  background: linear-gradient(90deg, #667eea, #764ba2);
+}
+</style>

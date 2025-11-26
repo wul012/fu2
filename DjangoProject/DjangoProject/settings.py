@@ -41,6 +41,7 @@ INSTALLED_APPS = [
     'rest_framework',
     'corsheaders',
     'api.apps.ApiConfig',
+    'deep_learning.apps.DeepLearningConfig',
 ]
 
 MIDDLEWARE = [

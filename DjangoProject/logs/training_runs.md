@@ -207,3 +207,12 @@
 - samples: train 373, test 94
 - metrics: R2 0.845364818925127, RMSE 0.011318690976096528, MAE 0.006990808178071231
 
+## 2025-11-26 11:21:13
+- task: regression
+- model: lasso
+- target: USDCNY=X
+- horizon: 1
+- features: 48
+- samples: train 373, test 94
+- metrics: R2 0.845364818925127, RMSE 0.011318690976096528, MAE 0.006990808178071231
+

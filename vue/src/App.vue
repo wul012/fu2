@@ -8,6 +8,7 @@ const menuItems = [
   { path: '/collect', icon: 'Download', title: '数据采集 (Collect)' },
   { path: '/visualization', icon: 'TrendCharts', title: '数据可视化 (Visualization)' },
   { path: '/cube', icon: 'Box', title: '3D数据魔方 (Cube)' },
+  { path: '/decision-flow', icon: 'MagicStick', title: 'AI决策流 (Neural)' },
   { path: '/analysis', icon: 'Grid', title: '相关性分析 (Analysis)' },
   { path: '/models', icon: 'Setting', title: '模型训练 (Models)' },
   { path: '/export', icon: 'DocumentCopy', title: '数据导出 (Export)' }

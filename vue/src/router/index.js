@@ -47,6 +47,12 @@ const routes = [
     name: 'DataCube',
     component: () => import('../views/DataCube.vue'),
     meta: { title: '3D数据魔方 (Cube)' }
+  },
+  {
+    path: '/decision-flow',
+    name: 'DecisionFlow',
+    component: () => import('../views/DecisionFlow.vue'),
+    meta: { title: 'AI决策流 (Neural)' }
   }
 ]
 
