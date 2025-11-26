@@ -1,0 +1,239 @@
+"""
+AI 分析模块 - 调用 Claude API 分析金融数据
+"""
+import os
+import json
+import logging
+from datetime import datetime
+from pathlib import Path
+import anthropic
+
+logger = logging.getLogger(__name__)
+
+# Claude 客户端
+client = None
+
+# 对话历史保存路径
+CHAT_LOG_DIR = Path(__file__).parent.parent / 'ai_chat_logs'
+CHAT_LOG_DIR.mkdir(exist_ok=True)
+
+
+def save_chat_to_file(role: str, content: str, session_id: str = None):
+    """
+    保存对话记录到本地 Markdown 文件
+    """
+    try:
+        today = datetime.now().strftime('%Y-%m-%d')
+        log_file = CHAT_LOG_DIR / f'chat_{today}.md'
+        
+        time_str = datetime.now().strftime('%H:%M:%S')
+        
+        # 根据角色设置不同的格式
+        if role == 'user':
+            entry = f"\n---\n\n### 🧑 用户 ({time_str})\n\n{content}\n"
+        elif role == 'assistant':
+            entry = f"\n### 🤖 AI助手 ({time_str})\n\n{content}\n"
+        else:
+            entry = f"\n### 📊 {role} ({time_str})\n\n{content}\n"
+        
+        # 如果文件不存在，先写入标题
+        if not log_file.exists():
+            with open(log_file, 'w', encoding='utf-8') as f:
+                f.write(f"# AI 对话记录 - {today}\n\n")
+        
+        with open(log_file, 'a', encoding='utf-8') as f:
+            f.write(entry)
+            
+    except Exception as e:
+        logger.error(f"保存对话记录失败: {e}")
+
+def get_client():
+    global client
+    if client is None:
+        api_key = os.environ.get('ANTHROPIC_AUTH_TOKEN')
+        base_url = os.environ.get('ANTHROPIC_BASE_URL', 'https://api.anthropic.com')
+        
+        if not api_key:
+            logger.warning("ANTHROPIC_AUTH_TOKEN not set, AI analysis will use fallback")
+            return None
+        
+        client = anthropic.Anthropic(
+            api_key=api_key,
+            base_url=base_url
+        )
+    return client
+
+
+def analyze_financial_data(data: dict) -> dict:
+    """
+    使用 Claude 分析金融数据
+    
+    Args:
+        data: {
+            'symbols': [{'symbol': 'USDCNY=X', 'name': '美元/人民币'}, ...],
+            'dates': ['2025-01-01', ...],
+            'summary': {
+                'avg_change': 0.5,
+                'volatility': 1.2,
+                'best_performer': {'name': '黄金', 'change': 2.0},
+                'worst_performer': {'name': '原油', 'change': -1.5},
+                'anomalies': 3
+            }
+        }
+    """
+    claude_client = get_client()
+    
+    if not claude_client:
+        return fallback_analysis(data)
+    
+    try:
+        # 构建提示词
+        prompt = f"""你是 Claude Sonnet 4.5，由 Anthropic 开发的 AI 助手。
+你正在作为专业的金融分析师工作。请分析以下金融市场数据，给出简洁有力的分析报告。
+
+数据摘要：
+- 分析资产：{', '.join([s['name'] for s in data.get('symbols', [])])}
+- 时间范围：{data.get('dates', ['未知'])[0]} 至 {data.get('dates', ['未知'])[-1]}
+- 平均涨跌幅：{data.get('summary', {}).get('avg_change', 0):.2f}%
+- 市场波动率：{data.get('summary', {}).get('volatility', 0):.2f}%
+- 表现最佳：{data.get('summary', {}).get('best_performer', {}).get('name', '未知')} (+{data.get('summary', {}).get('best_performer', {}).get('change', 0):.2f}%)
+- 表现最弱：{data.get('summary', {}).get('worst_performer', {}).get('name', '未知')} ({data.get('summary', {}).get('worst_performer', {}).get('change', 0):.2f}%)
+- 异常波动点：{data.get('summary', {}).get('anomalies', 0)} 个
+
+请用中文回答，包含以下内容（每项1-2句话）：
+1. 📊 市场概况
+2. 🏆 亮点分析
+3. ⚠️ 风险提示
+4. 💡 操作建议
+
+保持专业但易懂，使用 emoji 增加可读性。"""
+
+        message = claude_client.messages.create(
+            model="claude-sonnet-4-5-20250929",  # 中转 API 支持的模型
+            max_tokens=500,
+            messages=[
+                {"role": "user", "content": prompt}
+            ]
+        )
+        
+        analysis_text = message.content[0].text
+        
+        # 保存对话记录
+        save_chat_to_file('system', '数据分析请求', 'analysis')
+        save_chat_to_file('assistant', analysis_text, 'analysis')
+        
+        return {
+            'success': True,
+            'source': 'claude',
+            'model': 'claude-sonnet-4-5',
+            'analysis': analysis_text,
+            'tokens_used': message.usage.input_tokens + message.usage.output_tokens if message.usage else 0
+        }
+        
+    except Exception as e:
+        logger.error(f"Claude API error: {e}")
+        return fallback_analysis(data, error=str(e))
+
+
+def fallback_analysis(data: dict, error: str = None) -> dict:
+    """
+    当 OpenAI 不可用时的本地分析
+    """
+    summary = data.get('summary', {})
+    avg_change = summary.get('avg_change', 0)
+    volatility = summary.get('volatility', 0)
+    best = summary.get('best_performer', {})
+    worst = summary.get('worst_performer', {})
+    anomalies = summary.get('anomalies', 0)
+    
+    # 生成分析文本
+    trend = "上涨" if avg_change > 0.3 else "下跌" if avg_change < -0.3 else "横盘"
+    vol_level = "高" if volatility > 2 else "中等" if volatility > 1 else "低"
+    
+    analysis = f"""📊 **市场概况**
+当前市场呈现{trend}态势，平均涨跌幅 {avg_change:.2f}%，{vol_level}波动环境。
+
+🏆 **亮点分析**
+{best.get('name', '未知')} 表现最佳，涨幅 +{best.get('change', 0):.2f}%，领跑市场。
+
+⚠️ **风险提示**
+{worst.get('name', '未知')} 表现较弱 ({worst.get('change', 0):.2f}%)。"""
+    
+    if anomalies > 0:
+        analysis += f"\n检测到 {anomalies} 个异常波动点，需关注极端风险。"
+    
+    if avg_change > 1 and volatility < 1.5:
+        analysis += "\n\n💡 **操作建议**\n稳健上涨+低波动，可考虑持有或加仓。"
+    elif avg_change < -1 and volatility > 2:
+        analysis += "\n\n💡 **操作建议**\n下跌+高波动环境，建议谨慎观望，控制仓位。"
+    else:
+        analysis += "\n\n💡 **操作建议**\n市场震荡，建议灵活操作，注意止盈止损。"
+    
+    return {
+        'success': True,
+        'source': 'local',
+        'model': 'rule-based',
+        'analysis': analysis,
+        'error': error
+    }
+
+
+def chat_with_ai(data: dict) -> dict:
+    """
+    AI 对话功能
+    """
+    claude_client = get_client()
+    question = data.get('question', '')
+    context = data.get('context', {})
+    history = context.get('history', [])
+    
+    if not claude_client:
+        return {'success': True, 'source': 'local', 'answer': '抱歉，AI 服务暂不可用。'}
+    
+    try:
+        # 构建对话消息
+        messages = []
+        
+        # 添加历史对话
+        for msg in history[-6:]:
+            messages.append({
+                "role": msg.get('role', 'user'),
+                "content": msg.get('content', '')
+            })
+        
+        # 添加当前问题
+        symbols_info = ', '.join([s.get('name', s.get('symbol', '')) for s in context.get('symbols', [])])
+        system_context = f"""你是 Claude Sonnet 4.5，由 Anthropic 开发的 AI 助手。
+你正在作为专业的金融分析助手工作。当前分析的资产包括：{symbols_info}。
+请用简洁专业的中文回答用户问题。"""
+        
+        messages.append({
+            "role": "user", 
+            "content": f"{system_context}\n\n用户问题：{question}"
+        })
+        
+        message = claude_client.messages.create(
+            model="claude-sonnet-4-5-20250929",
+            max_tokens=500,
+            messages=messages
+        )
+        
+        # 打印实际模型信息
+        print(f"[AI Debug] 请求模型: claude-sonnet-4-5-20250929")
+        print(f"[AI Debug] 实际返回模型: {message.model}")
+        
+        answer = message.content[0].text
+        
+        # 保存对话记录
+        save_chat_to_file('user', question, 'chat')
+        save_chat_to_file('assistant', answer, 'chat')
+        
+        return {
+            'success': True,
+            'source': 'claude',
+            'answer': answer
+        }
+        
+    except Exception as e:
+        logger.error(f"Chat API error: {e}")
+        return {'success': True, 'source': 'local', 'answer': f'抱歉，请求失败：{str(e)}'}

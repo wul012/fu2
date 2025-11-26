@@ -1,8 +1,11 @@
 <script setup>
-import { ref, onMounted, computed, watch } from 'vue'
+import { ref, onMounted, onUnmounted, computed, watch, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
-import * as echarts from 'echarts'
-import 'echarts-gl' // ECharts GL会自动注册到echarts
+import * as THREE from 'three'
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls'
+import { Line2 } from 'three/examples/jsm/lines/Line2'
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial'
+import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry'
 import axios from 'axios'
 
 const API_BASE = 'http://127.0.0.1:8000/api'
@@ -10,7 +13,15 @@ const API_BASE = 'http://127.0.0.1:8000/api'
 // 状态管理
 const loading = ref(true)
 const chartRef = ref(null)
-let chart = null
+
+// Three.js 对象
+let scene = null
+let camera = null
+let renderer = null
+let orbitControls = null
+let points = null
+let gridHelper = null
+let animationId = null
 
 // 数据
 const cubeData = ref({
@@ -20,9 +31,9 @@ const cubeData = ref({
 })
 
 // 控制面板
-const controls = ref({
+const uiControls = ref({
   days: 30,
-  playSpeed: 500,  // 增加到500ms，减少对旋转的影响
+  playSpeed: 1000,  // 1秒更新一次，每次都渲染，保证流畅
   viewAngle: 30,
   autoRotate: false,
   showGrid: true,
@@ -36,8 +47,15 @@ const allSymbols = computed(() => cubeData.value.symbols.map(s => s.symbol))
 
 // AI助手
 const aiInsights = ref([])
+const aiResponse = ref('')  // AI 文本响应
+const aiDisplayText = ref('')  // 打字机显示的文本
+const aiSource = ref('')  // AI 来源: 'claude' | 'local'
+const aiModel = ref('')  // 模型名称
 const showAiPanel = ref(false)
 const aiAnalyzing = ref(false)
+const chatHistory = ref([])  // 对话历史
+const userQuestion = ref('')  // 用户输入
+const chatContainer = ref(null)  // 聊天容器引用
 
 // 实时统计数据
 const currentStats = computed(() => {
@@ -99,7 +117,7 @@ const loadData = async () => {
   try {
     const res = await axios.get(`${API_BASE}/cube/3d-data/`, {
       params: {
-        days: controls.value.days,
+        days: uiControls.value.days,
         symbols: selectedSymbols.value.length > 0 ? selectedSymbols.value.join(',') : undefined
       }
     })
@@ -113,9 +131,6 @@ const loadData = async () => {
     
     renderChart()
     ElMessage.success(`成功加载 ${res.data.symbols.length} 个货币对，${res.data.dates.length} 天数据`)
-    
-    // 自动触发AI分析
-    analyzeData()
   } catch (error) {
     console.error('加载数据失败:', error)
     ElMessage.error(error.response?.data?.error || '数据加载失败，请稍后重试')
@@ -124,127 +139,171 @@ const loadData = async () => {
   }
 }
 
-// AI智能分析函数
-const analyzeData = () => {
+// AI智能分析函数 - 调用 OpenAI API
+const analyzeData = async () => {
   if (!cubeData.value.data.length || !cubeData.value.symbols.length) {
     return
   }
   
   aiAnalyzing.value = true
   aiInsights.value = []
+  aiResponse.value = ''
+  aiDisplayText.value = ''
   
-  setTimeout(() => {
-    const insights = []
-    
-    // 1. 整体趋势分析
-    const allChanges = cubeData.value.data.flatMap(symbolData => 
-      symbolData.map(d => d?.change_pct || 0).filter(c => c !== 0)
-    )
-    const avgChange = allChanges.reduce((a, b) => a + b, 0) / allChanges.length
-    const trend = avgChange > 0.5 ? '📈 整体上涨' : avgChange < -0.5 ? '📉 整体下跌' : '➡️ 横盘整理'
-    insights.push({
-      type: 'trend',
-      icon: avgChange > 0 ? '📈' : '📉',
-      title: '市场趋势',
-      content: `${trend}，平均涨跌幅 ${avgChange.toFixed(2)}%`,
-      importance: 'high'
+  // 计算数据摘要
+  const allChanges = cubeData.value.data.flatMap(symbolData => 
+    symbolData.map(d => d?.change_pct || 0).filter(c => c !== 0)
+  )
+  const avgChange = allChanges.length > 0 ? allChanges.reduce((a, b) => a + b, 0) / allChanges.length : 0
+  const volatility = allChanges.length > 0 ? Math.sqrt(allChanges.reduce((sum, c) => sum + Math.pow(c - avgChange, 2), 0) / allChanges.length) : 0
+  
+  const symbolPerformance = cubeData.value.symbols.map((symbol, idx) => {
+    const changes = cubeData.value.data[idx]?.map(d => d?.change_pct || 0).filter(c => c !== 0) || []
+    const avg = changes.length > 0 ? changes.reduce((a, b) => a + b, 0) / changes.length : 0
+    return { name: symbol.name, change: avg }
+  })
+  const best = symbolPerformance.reduce((a, b) => a.change > b.change ? a : b, { name: '未知', change: 0 })
+  const worst = symbolPerformance.reduce((a, b) => a.change < b.change ? a : b, { name: '未知', change: 0 })
+  const anomalies = allChanges.filter(c => Math.abs(c) > 3).length
+  
+  try {
+    const response = await axios.post(`${API_BASE}/ai/analyze/`, {
+      symbols: cubeData.value.symbols,
+      dates: cubeData.value.dates,
+      summary: {
+        avg_change: avgChange,
+        volatility: volatility,
+        best_performer: best,
+        worst_performer: worst,
+        anomalies: anomalies
+      }
     })
     
-    // 2. 识别最强/最弱资产
-    const symbolPerformance = cubeData.value.symbols.map((symbol, idx) => {
-      const changes = cubeData.value.data[idx].map(d => d?.change_pct || 0).filter(c => c !== 0)
-      const avg = changes.reduce((a, b) => a + b, 0) / changes.length
-      return { symbol: symbol.name, avg }
-    })
-    const best = symbolPerformance.reduce((a, b) => a.avg > b.avg ? a : b)
-    const worst = symbolPerformance.reduce((a, b) => a.avg < b.avg ? a : b)
-    insights.push({
-      type: 'performance',
-      icon: '🏆',
-      title: '表现最佳',
-      content: `${best.symbol} 平均涨幅 ${best.avg.toFixed(2)}%`,
-      importance: 'medium'
-    })
-    insights.push({
-      type: 'performance',
-      icon: '⚠️',
-      title: '表现最弱',
-      content: `${worst.symbol} 平均跌幅 ${worst.avg.toFixed(2)}%`,
-      importance: 'medium'
-    })
-    
-    // 3. 波动性分析
-    const volatility = Math.sqrt(allChanges.reduce((sum, c) => sum + Math.pow(c - avgChange, 2), 0) / allChanges.length)
-    const volLevel = volatility > 2 ? '高波动' : volatility > 1 ? '中等波动' : '低波动'
-    insights.push({
-      type: 'volatility',
-      icon: volatility > 2 ? '⚡' : '📊',
-      title: '市场波动',
-      content: `当前${volLevel}，波动率 ${volatility.toFixed(2)}%`,
-      importance: volatility > 2 ? 'high' : 'low'
-    })
-    
-    // 4. 异常检测
-    const extremeChanges = allChanges.filter(c => Math.abs(c) > 3)
-    if (extremeChanges.length > 0) {
-      insights.push({
-        type: 'anomaly',
-        icon: '🔴',
-        title: '异常波动',
-        content: `检测到 ${extremeChanges.length} 个极端波动点（>3%）`,
-        importance: 'high'
-      })
+    if (response.data.success) {
+      aiSource.value = response.data.source
+      aiModel.value = response.data.model
+      chatHistory.value.push({ role: 'assistant', content: response.data.analysis })
     }
-    
-    // 5. 相关性提示
-    const positiveCount = allChanges.filter(c => c > 0).length
-    const correlationLevel = positiveCount / allChanges.length
-    if (correlationLevel > 0.7) {
-      insights.push({
-        type: 'correlation',
-        icon: '🔗',
-        title: '高度相关',
-        content: `${(correlationLevel * 100).toFixed(0)}% 的资产同向波动`,
-        importance: 'medium'
-      })
-    }
-    
-    // 6. 智能建议
-    if (avgChange > 1 && volatility < 1.5) {
-      insights.push({
-        type: 'recommendation',
-        icon: '💡',
-        title: 'AI建议',
-        content: '稳健上涨趋势，低波动环境，可考虑持有',
-        importance: 'high'
-      })
-    } else if (avgChange < -1 && volatility > 2) {
-      insights.push({
-        type: 'recommendation',
-        icon: '💡',
-        title: 'AI建议',
-        content: '下跌+高波动，建议谨慎操作，注意风险',
-        importance: 'high'
-      })
-    }
-    
-    aiInsights.value = insights
+  } catch (error) {
+    console.error('AI 分析失败:', error)
+    aiSource.value = 'local'
+    aiModel.value = 'rule-based'
+    const fallbackText = generateLocalAnalysis(avgChange, volatility, best, worst, anomalies)
+    chatHistory.value.push({ role: 'assistant', content: fallbackText })
+  } finally {
     aiAnalyzing.value = false
-  }, 1000) // 模拟AI计算时间
+    scrollToBottom()
+  }
+}
+
+// 打字机效果
+const typewriterEffect = (text) => {
+  aiDisplayText.value = ''
+  let index = 0
+  const speed = 20  // 每个字符的间隔（毫秒）
+  
+  const timer = setInterval(() => {
+    if (index < text.length) {
+      aiDisplayText.value += text[index]
+      index++
+    } else {
+      clearInterval(timer)
+      aiAnalyzing.value = false
+    }
+  }, speed)
+}
+
+// 格式化 AI 文本（Markdown 转 HTML）
+const formatAiText = (text) => {
+  if (!text) return ''
+  return text
+    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\n/g, '<br>')
+}
+
+// 本地回退分析
+const generateLocalAnalysis = (avgChange, volatility, best, worst, anomalies) => {
+  const trend = avgChange > 0.3 ? "上涨" : avgChange < -0.3 ? "下跌" : "横盘"
+  const volLevel = volatility > 2 ? "高" : volatility > 1 ? "中等" : "低"
+  
+  let text = `📊 **市场概况**\n当前市场呈现${trend}态势，平均涨跌幅 ${avgChange.toFixed(2)}%，${volLevel}波动环境。\n\n`
+  text += `🏆 **亮点分析**\n${best.name} 表现最佳，涨幅 +${best.change.toFixed(2)}%，领跑市场。\n\n`
+  text += `⚠️ **风险提示**\n${worst.name} 表现较弱 (${worst.change.toFixed(2)}%)。`
+  
+  if (anomalies > 0) {
+    text += `\n检测到 ${anomalies} 个异常波动点，需关注极端风险。`
+  }
+  
+  if (avgChange > 1 && volatility < 1.5) {
+    text += `\n\n💡 **操作建议**\n稳健上涨+低波动，可考虑持有或加仓。`
+  } else if (avgChange < -1 && volatility > 2) {
+    text += `\n\n💡 **操作建议**\n下跌+高波动环境，建议谨慎观望，控制仓位。`
+  } else {
+    text += `\n\n💡 **操作建议**\n市场震荡，建议灵活操作，注意止盈止损。`
+  }
+  
+  return text
+}
+
+// 追问功能
+const askQuestion = async () => {
+  if (!userQuestion.value.trim() || aiAnalyzing.value) return
+  
+  const question = userQuestion.value.trim()
+  userQuestion.value = ''
+  
+  // 添加用户消息到历史
+  chatHistory.value.push({ role: 'user', content: question })
+  scrollToBottom()
+  
+  aiAnalyzing.value = true
+  
+  try {
+    const response = await axios.post(`${API_BASE}/ai/chat/`, {
+      question: question,
+      context: {
+        symbols: cubeData.value.symbols,
+        dates: cubeData.value.dates,
+        history: chatHistory.value.slice(-6)  // 最近3轮对话
+      }
+    })
+    
+    if (response.data.success) {
+      aiSource.value = response.data.source
+      chatHistory.value.push({ role: 'assistant', content: response.data.answer })
+    }
+  } catch (error) {
+    console.error('对话失败:', error)
+    chatHistory.value.push({ role: 'assistant', content: '抱歉，请求失败，请重试。' })
+  } finally {
+    aiAnalyzing.value = false
+    scrollToBottom()
+  }
+}
+
+// 清空对话
+const clearChat = () => {
+  chatHistory.value = []
+  aiDisplayText.value = ''
+}
+
+// 滚动到底部
+const scrollToBottom = () => {
+  nextTick(() => {
+    if (chatContainer.value) {
+      chatContainer.value.scrollTop = chatContainer.value.scrollHeight
+    }
+  })
 }
 
 // 导出3D视图截图
 const export3DView = () => {
-  if (!chart) {
+  if (!renderer) {
     ElMessage.warning('请先加载数据')
     return
   }
   
-  const url = chart.getDataURL({
-    type: 'png',
-    pixelRatio: 2,
-    backgroundColor: '#0f172a'
-  })
+  const url = renderer.domElement.toDataURL('image/png')
   
   const link = document.createElement('a')
   link.download = `3d-cube-${new Date().getTime()}.png`
@@ -282,339 +341,427 @@ const exportCurrentData = () => {
   ElMessage.success('数据已导出为CSV文件')
 }
 
-// 渲染3D图表
-const renderChart = () => {
-  if (!chart && chartRef.value) {
-    chart = echarts.init(chartRef.value)
+// 初始化 Three.js 场景
+const initThreeJS = () => {
+  if (!chartRef.value) return
+  
+  const container = chartRef.value
+  const width = container.clientWidth
+  const height = container.clientHeight
+  
+  // 创建场景
+  scene = new THREE.Scene()
+  scene.background = new THREE.Color(0x0f172a)
+  
+  // 创建相机 - 拉近距离让魔方更大
+  camera = new THREE.PerspectiveCamera(50, width / height, 0.1, 1000)
+  camera.position.set(100, 70, 100)
+  camera.lookAt(0, 0, 0)
+  
+  // 创建渲染器
+  renderer = new THREE.WebGLRenderer({ antialias: true })
+  renderer.setSize(width, height)
+  renderer.setPixelRatio(window.devicePixelRatio)
+  container.appendChild(renderer.domElement)
+  
+  // 创建轨道控制器（独立处理旋转）
+  orbitControls = new OrbitControls(camera, renderer.domElement)
+  orbitControls.enableDamping = true
+  orbitControls.dampingFactor = 0.05
+  orbitControls.autoRotate = uiControls.value.autoRotate
+  orbitControls.autoRotateSpeed = 0.8  // 慢速旋转
+  
+  // 添加网格
+  createGrid()
+  
+  // 添加光源
+  const ambientLight = new THREE.AmbientLight(0xffffff, 0.6)
+  scene.add(ambientLight)
+  
+  const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8)
+  directionalLight.position.set(100, 100, 50)
+  scene.add(directionalLight)
+  
+  // 启动动画循环
+  animate()
+}
+
+// 创建网格
+// 立方体边框对象
+let cubeFrame = null
+let axesLines = []
+
+const createGrid = () => {
+  // 移除旧的网格和边框
+  if (gridHelper) {
+    scene.remove(gridHelper)
+    gridHelper = null
   }
-  
-  if (!chart) return
-  
-  const data = []
-  const surfaceData = [] // 曲面图数据
-  const { dates, symbols, data: rawData } = filteredData.value
-  
-  if (!dates.length || !symbols.length) {
-    chart.clear()
-    return
+  if (cubeFrame) {
+    scene.remove(cubeFrame)
+    cubeFrame = null
   }
+  axesLines.forEach(line => scene.remove(line))
+  axesLines = []
   
-  // 准备3D数据点 - 始终显示所有数据
-  symbols.forEach((symbol, symbolIdx) => {
-    dates.forEach((date, dateIdx) => {
-      if (rawData[symbolIdx] && rawData[symbolIdx][dateIdx]) {
-        const point = rawData[symbolIdx][dateIdx]
-        // 判断是否是当前高亮的时间点
-        const isCurrentTime = isPlaying.value && dateIdx === currentTimeIndex.value
-        // 判断是否是未来的数据点（在播放时变暗）
-        const isFuture = isPlaying.value && dateIdx > currentTimeIndex.value
-        
-        data.push({
-          value: [dateIdx, symbolIdx, point.value],
-          changePct: point.change_pct,
-          symbol: symbol.symbol,
-          name: symbol.name,
-          date: date,
-          isCurrentTime: isCurrentTime,
-          isFuture: isFuture
-        })
-        // 为曲面图准备数据
-        surfaceData.push([dateIdx, symbolIdx, point.value])
-      } else {
-        surfaceData.push([dateIdx, symbolIdx, 0])
-      }
-    })
-  })
-  
-  // 配色方案
-  const getColor = (changePct) => {
-    if (controls.value.colorScheme === 'gradient') {
-      // 红绿渐变：跌-绿，涨-红
-      if (changePct > 0) {
-        const intensity = Math.min(changePct / 5, 1) // 5%为最红
-        return `rgba(239, 68, 68, ${0.5 + intensity * 0.5})`
-      } else {
-        const intensity = Math.min(Math.abs(changePct) / 5, 1)
-        return `rgba(34, 197, 94, ${0.5 + intensity * 0.5})`
-      }
-    } else if (controls.value.colorScheme === 'heatmap') {
-      // 热力图配色
-      const normalized = (changePct + 10) / 20 // 归一化到0-1
-      return echarts.color.lerp(normalized, ['#313695', '#4575b4', '#74add1', '#abd9e9', 
-                                               '#e0f3f8', '#ffffbf', '#fee090', '#fdae61', 
-                                               '#f46d43', '#d73027', '#a50026'])
-    }
-    return '#667eea'
-  }
-  
-  const chartData = data.map(d => {
-    // 计算透明度：未来数据几乎透明，当前点完全不透明，历史点正常透明度
-    const baseColor = getColor(d.changePct)
-    let opacity = 0.8  // 默认透明度
-    if (d.isFuture) {
-      opacity = 0.05  // 未来数据几乎不可见
-    } else if (d.isCurrentTime) {
-      opacity = 1  // 当前时间点完全不透明
-    } else if (isPlaying.value) {
-      opacity = 0.6  // 播放时历史数据稍微暗一些
-    }
+  if (uiControls.value.showGrid) {
+    // 底部网格 - 更大更清晰
+    gridHelper = new THREE.GridHelper(100, 10, 0x667eea, 0x475569)
+    gridHelper.position.y = -40
+    scene.add(gridHelper)
     
-    return {
-      value: d.value,
-      itemStyle: {
-        color: baseColor,
-        opacity: opacity,
-        borderWidth: d.isCurrentTime ? 2 : 0,
-        borderColor: d.isCurrentTime ? '#fbbf24' : 'transparent'
-      },
-      label: {
-        show: d.isCurrentTime,
-        formatter: '{c}',
-        fontSize: 10,
-        color: '#fbbf24'
-      },
-      emphasis: {
-        itemStyle: {
-          color: '#fbbf24',
-          opacity: 1
-        }
-      },
-      tooltip: {
-        formatter: () => {
-          return `
-            <div style="font-weight: bold; margin-bottom: 8px;">${d.name}</div>
-            <div>日期: ${d.date}</div>
-            <div>价格: ${d.value[2].toFixed(4)}</div>
-            <div style="color: ${d.changePct >= 0 ? '#ef4444' : '#22c55e'}">
-              涨跌: ${d.changePct >= 0 ? '+' : ''}${d.changePct}%
-            </div>
-          `
-        }
-      }
-    }
-  })
-  
-  const option = {
-    backgroundColor: '#0f172a',
-    tooltip: {
-      backgroundColor: 'rgba(15, 23, 42, 0.95)',
-      borderColor: '#475569',
-      textStyle: {
-        color: '#f1f5f9'
-      }
-    },
-    visualMap: {
-      show: false,
-      dimension: 2,
-      min: 0,
-      max: 100,
-      inRange: {
-        color: ['#313695', '#4575b4', '#74add1', '#abd9e9', '#e0f3f8', 
-                '#ffffbf', '#fee090', '#fdae61', '#f46d43', '#d73027', '#a50026']
-      }
-    },
-    grid3D: {
-      boxWidth: 200,
-      boxHeight: 100,
-      boxDepth: 100,
-      viewControl: {
-        alpha: controls.value.viewAngle,
-        beta: 30,
-        autoRotate: controls.value.autoRotate,
-        autoRotateSpeed: 5,
-        distance: 250
-      },
-      light: {
-        main: {
-          intensity: 1.2,
-          shadow: true
-        },
-        ambient: {
-          intensity: 0.3
-        }
-      },
-      environment: 'auto',
-      show: controls.value.showGrid,
-      splitLine: {
-        lineStyle: {
-          color: '#334155',
-          width: 1
-        }
-      },
-      axisPointer: {
-        show: true,
-        lineStyle: {
-          color: '#667eea',
-          width: 2
-        }
-      }
-    },
-    xAxis3D: {
-      type: 'value',
-      name: '时间',
-      nameTextStyle: {
-        color: '#94a3b8',
-        fontSize: 14
-      },
-      axisLabel: {
-        formatter: (val) => {
-          const idx = Math.floor(val)
-          return dates[idx] ? dates[idx].substring(5) : ''
-        },
-        textStyle: {
-          color: '#94a3b8',
-          fontSize: 10
-        }
-      },
-      splitLine: {
-        lineStyle: {
-          color: '#64748b',
-          width: 2,
-          opacity: 0.8
-        }
-      },
-      axisLine: {
-        lineStyle: {
-          color: '#94a3b8',
-          width: 2.5
-        }
-      }
-    },
-    yAxis3D: {
-      type: 'value',
-      name: '货币对',
-      nameTextStyle: {
-        color: '#94a3b8',
-        fontSize: 14
-      },
-      axisLabel: {
-        formatter: (val) => {
-          const idx = Math.floor(val)
-          return symbols[idx] ? symbols[idx].symbol.split('=')[0].substring(0, 6) : ''
-        },
-        textStyle: {
-          color: '#94a3b8',
-          fontSize: 10
-        }
-      },
-      splitLine: {
-        lineStyle: {
-          color: '#64748b',
-          width: 2,
-          opacity: 0.8
-        }
-      },
-      axisLine: {
-        lineStyle: {
-          color: '#94a3b8',
-          width: 2.5
-        }
-      }
-    },
-    zAxis3D: {
-      type: 'value',
-      name: '价格',
-      nameTextStyle: {
-        color: '#94a3b8',
-        fontSize: 14
-      },
-      axisLabel: {
-        textStyle: {
-          color: '#94a3b8',
-          fontSize: 10
-        }
-      },
-      splitLine: {
-        lineStyle: {
-          color: '#64748b',
-          width: 2,
-          opacity: 0.8
-        }
-      },
-      axisLine: {
-        lineStyle: {
-          color: '#94a3b8',
-          width: 2.5
-        }
-      }
-    },
-    series: [
-      {
-        type: controls.value.chartType,
-        data: controls.value.chartType === 'surface' ? surfaceData : chartData,
-        ...(controls.value.chartType === 'surface' && {
-          // 曲面图特殊配置
-          dataShape: [dates.length, symbols.length],
-          wireframe: {
-            show: false
-          },
-          shading: 'lambert',
-          itemStyle: {
-            opacity: 0.9
-          }
-        }),
-        ...( controls.value.chartType !== 'surface' && {
-          // 散点图和柱状图配置
-          shading: 'lambert',
-          label: {
-            show: false
-          },
-          emphasis: {
-            label: {
-              show: false
-            },
-            itemStyle: {
-              color: '#fbbf24',
-              borderWidth: 2,
-              borderColor: '#fff'
-            }
-          },
-          itemStyle: {
-            opacity: 0.8
-          }
-        })
-      }
-    ]
-  }
-  
-  // 播放时的特殊处理：只更新series，不触及任何其他配置
-  if (isPlaying.value) {
-    // 播放时只设置series，禁用动画加快更新速度
-    chart.setOption(
-      {
-        animation: false,  // 禁用动画
-        series: option.series
-      },
-      {
-        replaceMerge: ['series'],
-        notMerge: false
-      }
+    // 立方体边框 - 更大
+    const boxGeometry = new THREE.BoxGeometry(100, 80, 100)
+    const edges = new THREE.EdgesGeometry(boxGeometry)
+    cubeFrame = new THREE.LineSegments(
+      edges,
+      new THREE.LineBasicMaterial({ color: 0x667eea, linewidth: 2, transparent: true, opacity: 0.9 })
     )
-  } else {
-    // 非播放状态，正常设置完整配置
-    const existingOption = chart ? chart.getOption() : null
+    cubeFrame.position.set(0, 0, 0)
+    scene.add(cubeFrame)
     
-    if (existingOption && existingOption.series && existingOption.series.length > 0) {
-      // Chart已有数据，使用replaceMerge
-      chart.setOption(
-        {
-          series: option.series
-        },
-        {
-          replaceMerge: ['series']
-        }
-      )
-    } else {
-      // 首次渲染，设置完整配置
-      chart.setOption(option, true)
-    }
+    // 坐标轴线（更粗更亮）
+    const axisMaterial = (color) => new THREE.LineBasicMaterial({ color, linewidth: 3 })
+    
+    // X轴（红色）- 时间
+    const xGeom = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(-50, -40, -50),
+      new THREE.Vector3(50, -40, -50)
+    ])
+    const xLine = new THREE.Line(xGeom, axisMaterial(0xff6b6b))
+    scene.add(xLine)
+    axesLines.push(xLine)
+    
+    // Y轴（绿色）- 价格
+    const yGeom = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(-50, -40, -50),
+      new THREE.Vector3(-50, 40, -50)
+    ])
+    const yLine = new THREE.Line(yGeom, axisMaterial(0x51cf66))
+    scene.add(yLine)
+    axesLines.push(yLine)
+    
+    // Z轴（蓝色）- 货币对
+    const zGeom = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(-50, -40, -50),
+      new THREE.Vector3(-50, -40, 50)
+    ])
+    const zLine = new THREE.Line(zGeom, axisMaterial(0x339af0))
+    scene.add(zLine)
+    axesLines.push(zLine)
   }
 }
 
-// 时间轴控制
-// 帧计数器，用于跳帧渲染
-let frameCounter = 0
+// 动画循环 - 旋转和数据更新在同一帧
+const animate = () => {
+  animationId = requestAnimationFrame(animate)
+  
+  // 更新轨道控制器（处理自动旋转和阻尼）
+  if (orbitControls) {
+    orbitControls.autoRotate = uiControls.value.autoRotate
+    orbitControls.update()
+  }
+  
+  // 渲染
+  if (renderer && scene && camera) {
+    renderer.render(scene, camera)
+  }
+}
 
+// 柱状图对象组
+let barGroup = null
+// 轨迹线组
+let linesGroup = null
+
+// 渲染图表（支持多种类型）
+const renderChart = () => {
+  if (!scene) {
+    initThreeJS()
+  }
+  
+  if (!scene) return
+  
+  // 移除旧的图表元素
+  if (points) {
+    scene.remove(points)
+    points.geometry.dispose()
+    points.material.dispose()
+    points = null
+  }
+  if (linesGroup) {
+    linesGroup.children.forEach(child => {
+      child.geometry.dispose()
+      child.material.dispose()
+    })
+    scene.remove(linesGroup)
+    linesGroup = null
+  }
+  if (barGroup) {
+    barGroup.children.forEach(child => {
+      child.geometry.dispose()
+      child.material.dispose()
+    })
+    scene.remove(barGroup)
+    barGroup = null
+  }
+  
+  const { dates, symbols, data: rawData } = filteredData.value
+  
+  if (!dates.length || !symbols.length) return
+  
+  const dateCount = dates.length
+  const symbolCount = symbols.length
+  
+  // 归一化范围
+  const xScale = 90 / Math.max(dateCount - 1, 1)
+  const zScale = 90 / Math.max(symbolCount - 1, 1)
+  
+  // 按货币对分别计算价格范围（避免黄金和汇率差异太大）
+  const symbolRanges = rawData.map(symbolData => {
+    let min = Infinity, max = -Infinity
+    symbolData.forEach(point => {
+      if (point && point.value) {
+        min = Math.min(min, point.value)
+        max = Math.max(max, point.value)
+      }
+    })
+    return { min, max, range: (max - min) || 1 }
+  })
+  
+  // Y 归一化函数 - 按货币对单独归一化，确保在魔方内
+  const normalizeY = (value, symbolIdx) => {
+    const { min, range } = symbolRanges[symbolIdx] || { min: 0, range: 1 }
+    const normalized = (value - min) / range  // 0 到 1
+    const y = normalized * 50 - 25  // -25 到 25
+    return Math.max(-30, Math.min(30, y))  // 强制限制
+  }
+  
+  const currentIdx = currentTimeIndex.value
+  const chartType = uiControls.value.chartType
+  
+  // 获取颜色
+  const getColor = (changePct) => {
+    if (uiControls.value.colorScheme === 'gradient') {
+      if (changePct > 0) {
+        return new THREE.Color(0.94, 0.27, 0.27)
+      } else {
+        return new THREE.Color(0.13, 0.77, 0.37)
+      }
+    } else {
+      const t = (changePct + 5) / 10
+      return new THREE.Color(
+        Math.min(1, t * 2),
+        1 - Math.abs(t - 0.5) * 2,
+        Math.min(1, (1 - t) * 2)
+      )
+    }
+  }
+  
+  // 根据图表类型渲染
+  if (chartType === 'bar3D') {
+    // 柱状图
+    barGroup = new THREE.Group()
+    
+    symbols.forEach((symbol, symbolIdx) => {
+      dates.forEach((date, dateIdx) => {
+        if (rawData[symbolIdx] && rawData[symbolIdx][dateIdx]) {
+          const point = rawData[symbolIdx][dateIdx]
+          const changePct = point.change_pct || 0
+          
+          const x = dateIdx * xScale - 45
+          const z = symbolIdx * zScale - 45
+          const height = normalizeY(point.value, symbolIdx) + 40  // 从底部开始
+          
+          // 时间高亮
+          const timeDist = currentIdx - dateIdx
+          const isCurrent = dateIdx === currentIdx
+          const isFuture = dateIdx > currentIdx
+          
+          let opacity = 0.8
+          if (isFuture) opacity = 0.15
+          else if (isCurrent) opacity = 1
+          else if (timeDist <= 2) opacity = 0.7 - timeDist * 0.15
+          
+          const barWidth = Math.min(xScale * 0.6, zScale * 0.6, 8)
+          const geometry = new THREE.BoxGeometry(barWidth, height, barWidth)
+          const color = getColor(changePct)
+          const material = new THREE.MeshLambertMaterial({
+            color: color,
+            transparent: true,
+            opacity: opacity
+          })
+          
+          const bar = new THREE.Mesh(geometry, material)
+          bar.position.set(x, height / 2 - 40, z)
+          
+          if (isCurrent) {
+            bar.material.emissive = new THREE.Color(0xfbbf24)
+            bar.material.emissiveIntensity = 0.3
+          }
+          
+          barGroup.add(bar)
+        }
+      })
+    })
+    
+    scene.add(barGroup)
+    
+  } else if (chartType === 'surface') {
+    // 曲面图
+    const width = dateCount
+    const depth = symbolCount
+    const geometry = new THREE.PlaneGeometry(90, 90, width - 1, depth - 1)
+    const posAttr = geometry.getAttribute('position')
+    const colorArray = []
+    
+    for (let j = 0; j < depth; j++) {
+      for (let i = 0; i < width; i++) {
+        const idx = j * width + i
+        const point = rawData[j] && rawData[j][i]
+        
+        if (point) {
+          const y = normalizeY(point.value, j)
+          posAttr.setY(idx, y)
+          
+          const color = getColor(point.change_pct || 0)
+          const timeDist = currentIdx - i
+          const isFuture = i > currentIdx
+          let alpha = isFuture ? 0.3 : (i === currentIdx ? 1 : 0.7)
+          
+          colorArray.push(color.r * alpha, color.g * alpha, color.b * alpha)
+        } else {
+          colorArray.push(0.3, 0.3, 0.3)
+        }
+      }
+    }
+    
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colorArray, 3))
+    geometry.computeVertexNormals()
+    
+    const material = new THREE.MeshLambertMaterial({
+      vertexColors: true,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.9
+    })
+    
+    points = new THREE.Mesh(geometry, material)
+    points.rotation.x = -Math.PI / 2
+    points.position.y = 0
+    scene.add(points)
+    
+  } else {
+    // 散点图（默认）+ 轨迹线
+    const positions = []
+    const colors = []
+    const sizes = []
+    
+    // 为每个货币对创建轨迹线
+    linesGroup = new THREE.Group()
+    const symbolColors = [0xff6b6b, 0xffd43b, 0x51cf66, 0x339af0, 0xcc5de8, 0x20c997]
+    
+    symbols.forEach((symbol, symbolIdx) => {
+      const linePoints = []
+      const lineColors = []
+      
+      dates.forEach((date, dateIdx) => {
+        if (rawData[symbolIdx] && rawData[symbolIdx][dateIdx]) {
+          const point = rawData[symbolIdx][dateIdx]
+          const changePct = point.change_pct || 0
+          
+          const x = dateIdx * xScale - 45
+          const y = normalizeY(point.value, symbolIdx)
+          const z = symbolIdx * zScale - 45
+          
+          positions.push(x, y, z)
+          linePoints.push(new THREE.Vector3(x, y, z))
+          
+          const color = getColor(changePct)
+          
+          // 时间高亮
+          const timeDist = currentIdx - dateIdx
+          const isCurrent = dateIdx === currentIdx
+          const isFuture = dateIdx > currentIdx
+          const isRecent = timeDist > 0 && timeDist <= 2
+          
+          let alpha = 1, size = 12
+          if (isFuture) { alpha = 0.15; size = 6 }
+          else if (isCurrent) { alpha = 1; size = 24 }
+          else if (isRecent) { alpha = 0.7 - timeDist * 0.2; size = 18 - timeDist * 3 }
+          else { alpha = 0.6; size = 10 }
+          
+          colors.push(color.r * alpha, color.g * alpha, color.b * alpha)
+          sizes.push(size)
+          
+          // 线的颜色：已播放的亮，未播放的暗
+          const lineAlpha = isFuture ? 0.2 : 1.0
+          lineColors.push(color.r * lineAlpha, color.g * lineAlpha, color.b * lineAlpha)
+        }
+      })
+      
+      // 创建该货币对的轨迹线（完整显示，用颜色区分已播放/未播放）
+      if (linePoints.length > 1) {
+        const linePositions = []
+        linePoints.forEach(p => linePositions.push(p.x, p.y, p.z))
+        
+        const lineGeom = new LineGeometry()
+        lineGeom.setPositions(linePositions)
+        lineGeom.setColors(lineColors)
+        
+        const lineMat = new LineMaterial({
+          color: 0xffffff,
+          vertexColors: true,
+          linewidth: 3,  // 线宽
+          transparent: true,
+          opacity: 1.0,
+          resolution: new THREE.Vector2(window.innerWidth, window.innerHeight)
+        })
+        
+        const line = new Line2(lineGeom, lineMat)
+        line.computeLineDistances()
+        linesGroup.add(line)
+      }
+    })
+    
+    scene.add(linesGroup)
+    
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+    geometry.setAttribute('size', new THREE.Float32BufferAttribute(sizes, 1))
+    
+    const material = new THREE.ShaderMaterial({
+      uniforms: {},
+      vertexShader: `
+        attribute float size;
+        varying vec3 vColor;
+        void main() {
+          vColor = color;
+          vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+          gl_PointSize = size * (300.0 / -mvPosition.z);
+          gl_Position = projectionMatrix * mvPosition;
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vColor;
+        void main() {
+          float r = distance(gl_PointCoord, vec2(0.5));
+          if (r > 0.5) discard;
+          float alpha = 1.0 - smoothstep(0.3, 0.5, r);
+          gl_FragColor = vec4(vColor, alpha);
+        }
+      `,
+      transparent: true,
+      vertexColors: true,
+      depthWrite: false
+    })
+    
+    points = new THREE.Points(geometry, material)
+    scene.add(points)
+  }
+}
+
+// 时间轴控制 - 播放和旋转完全独立（同一动画循环）
 const playTimeline = () => {
   if (isPlaying.value) {
     pauseTimeline()
@@ -622,75 +769,170 @@ const playTimeline = () => {
   }
   
   isPlaying.value = true
-  frameCounter = 0
   
+  // 时间推进（旋转在 animate 循环中独立处理）
   playInterval = setInterval(() => {
     if (currentTimeIndex.value >= maxTimeIndex.value) {
       currentTimeIndex.value = 0
-      frameCounter = 0
     } else {
       currentTimeIndex.value++
-      frameCounter++
     }
-    
-    // 每3帧才更新一次图表，减少对旋转的影响
-    if (frameCounter % 3 === 0) {
-      highlightCurrentTime()
-    }
-  }, controls.value.playSpeed)
+    // 更新数据点颜色和大小
+    updateDataHighlight()
+  }, uiControls.value.playSpeed)
+}
+
+// 轻量级数据高亮更新
+const updateDataHighlight = () => {
+  const chartType = uiControls.value.chartType
+  
+  // 柱状图和曲面图需要完整重绘
+  if (chartType === 'bar3D' || chartType === 'surface') {
+    renderChart()
+    return
+  }
+  
+  // 散点图可以只更新属性
+  if (!points || !points.geometry) return
+  
+  const { dates, symbols, data: rawData } = filteredData.value
+  if (!dates.length || !symbols.length) return
+  
+  const colorAttr = points.geometry.getAttribute('color')
+  const sizeAttr = points.geometry.getAttribute('size')
+  
+  if (!colorAttr || !sizeAttr) return
+  
+  const currentIdx = currentTimeIndex.value
+  let idx = 0
+  
+  symbols.forEach((symbol, symbolIdx) => {
+    dates.forEach((date, dateIdx) => {
+      if (rawData[symbolIdx] && rawData[symbolIdx][dateIdx]) {
+        const point = rawData[symbolIdx][dateIdx]
+        const changePct = point.change_pct || 0
+        
+        // 时间距离
+        const timeDist = currentIdx - dateIdx
+        const isCurrent = dateIdx === currentIdx
+        const isFuture = dateIdx > currentIdx
+        const isRecent = timeDist > 0 && timeDist <= 2
+        
+        // 颜色
+        let r, g, b
+        if (uiControls.value.colorScheme === 'gradient') {
+          if (changePct > 0) {
+            r = 0.94; g = 0.27; b = 0.27
+          } else {
+            r = 0.13; g = 0.77; b = 0.37
+          }
+        } else {
+          const t = (changePct + 5) / 10
+          r = Math.min(1, t * 2)
+          g = 1 - Math.abs(t - 0.5) * 2
+          b = Math.min(1, (1 - t) * 2)
+        }
+        
+        // 透明度和大小
+        let alpha = 1, size = 10
+        if (isFuture) {
+          alpha = 0.15; size = 5
+        } else if (isCurrent) {
+          alpha = 1; size = 20
+        } else if (isRecent) {
+          alpha = 0.7 - timeDist * 0.2
+          size = 14 - timeDist * 2
+        } else {
+          alpha = 0.5; size = 8
+        }
+        
+        colorAttr.setXYZ(idx, r * alpha, g * alpha, b * alpha)
+        sizeAttr.setX(idx, size)
+        idx++
+      }
+    })
+  })
+  
+  colorAttr.needsUpdate = true
+  sizeAttr.needsUpdate = true
 }
 
 const pauseTimeline = () => {
   isPlaying.value = false
+  
   if (playInterval) {
     clearInterval(playInterval)
     playInterval = null
   }
-  // 暂停后强制完整渲染，应用用户的控制设置
-  if (chart) {
-    chart.clear()  // 清空chart，强制下次renderChart使用完整配置
-  }
-  renderChart()
+  
+  updateDataHighlight()
 }
 
 const resetTimeline = () => {
   pauseTimeline()
   currentTimeIndex.value = 0
-  highlightCurrentTime()
+  updateDataHighlight()
 }
 
 const highlightCurrentTime = () => {
-  // 播放和非播放状态都需要更新图表
-  if (chart) {
-    renderChart()
-  }
+  updateDataHighlight()
 }
 
-// 监听控制变化 - 需要完整渲染以应用设置
-const forceFullRender = () => {
-  if (chart && !isPlaying.value) {  // 非播放状态时才强制完整渲染
-    chart.clear()
-  }
+// 监听控制变化
+watch(() => uiControls.value.showGrid, () => {
+  createGrid()
+})
+
+watch(() => uiControls.value.chartType, () => {
   renderChart()
+})
+
+watch(() => uiControls.value.colorScheme, () => {
+  renderChart()
+})
+
+watch(() => selectedSymbols.value, () => {
+  renderChart()
+}, { deep: true })
+
+// 窗口大小调整
+const handleResize = () => {
+  if (!chartRef.value || !renderer || !camera) return
+  
+  const width = chartRef.value.clientWidth
+  const height = chartRef.value.clientHeight
+  
+  camera.aspect = width / height
+  camera.updateProjectionMatrix()
+  renderer.setSize(width, height)
 }
 
-watch(() => controls.value.chartType, forceFullRender)
-watch(() => controls.value.showGrid, forceFullRender)
-watch(() => controls.value.colorScheme, forceFullRender)
-watch(() => controls.value.viewAngle, forceFullRender)
-watch(() => controls.value.autoRotate, forceFullRender)
-watch(() => selectedSymbols.value, forceFullRender, { deep: true })
+// 清理资源
+const cleanup = () => {
+  if (animationId) {
+    cancelAnimationFrame(animationId)
+  }
+  if (playInterval) {
+    clearInterval(playInterval)
+  }
+  if (renderer) {
+    renderer.dispose()
+  }
+  if (points) {
+    points.geometry.dispose()
+    points.material.dispose()
+  }
+}
 
 // 生命周期
 onMounted(() => {
   loadData()
-  
-  // 响应式调整
-  window.addEventListener('resize', () => {
-    if (chart) {
-      chart.resize()
-    }
-  })
+  window.addEventListener('resize', handleResize)
+})
+
+onUnmounted(() => {
+  cleanup()
+  window.removeEventListener('resize', handleResize)
 })
 </script>
 
@@ -731,7 +973,7 @@ onMounted(() => {
           <h3 class="section-title">数据范围</h3>
           <el-form label-position="top" size="large">
             <el-form-item label="时间跨度（天）">
-              <el-input-number v-model="controls.days" :min="7" :max="90" :step="7" />
+              <el-input-number v-model="uiControls.days" :min="7" :max="90" :step="7" />
             </el-form-item>
           </el-form>
         </div>
@@ -771,7 +1013,7 @@ onMounted(() => {
 
         <div class="panel-section">
           <h3 class="section-title">图表类型</h3>
-          <el-radio-group v-model="controls.chartType" size="large">
+          <el-radio-group v-model="uiControls.chartType" size="large">
             <el-radio label="scatter3D">散点图</el-radio>
             <el-radio label="bar3D">柱状图</el-radio>
             <el-radio label="surface">曲面图</el-radio>
@@ -782,7 +1024,7 @@ onMounted(() => {
 
         <div class="panel-section">
           <h3 class="section-title">配色方案</h3>
-          <el-radio-group v-model="controls.colorScheme" size="large">
+          <el-radio-group v-model="uiControls.colorScheme" size="large">
             <el-radio label="gradient">涨跌渐变</el-radio>
             <el-radio label="heatmap">热力图</el-radio>
           </el-radio-group>
@@ -794,13 +1036,13 @@ onMounted(() => {
           <h3 class="section-title">视图控制</h3>
           <el-form label-position="top" size="large">
             <el-form-item label="视角角度">
-              <el-slider v-model="controls.viewAngle" :min="0" :max="90" />
+              <el-slider v-model="uiControls.viewAngle" :min="0" :max="90" />
             </el-form-item>
             <el-form-item>
-              <el-switch v-model="controls.autoRotate" active-text="自动旋转" />
+              <el-switch v-model="uiControls.autoRotate" active-text="自动旋转" />
             </el-form-item>
             <el-form-item>
-              <el-switch v-model="controls.showGrid" active-text="显示网格" />
+              <el-switch v-model="uiControls.showGrid" active-text="显示网格" />
             </el-form-item>
           </el-form>
         </div>
@@ -811,7 +1053,7 @@ onMounted(() => {
           <h3 class="section-title">时间轴动画</h3>
           <el-form label-position="top" size="large">
             <el-form-item label="播放速度（ms）">
-              <el-input-number v-model="controls.playSpeed" :min="50" :max="1000" :step="50" />
+              <el-input-number v-model="uiControls.playSpeed" :min="500" :max="3000" :step="100" />
             </el-form-item>
           </el-form>
           <div class="timeline-controls">
@@ -908,36 +1150,55 @@ onMounted(() => {
             <h4>
               <el-icon><MagicStick /></el-icon>
               AI分析助手
+              <span v-if="aiSource" class="ai-source-badge" :class="aiSource">
+                {{ aiSource === 'claude' ? '🤖 Claude' : '📊 本地' }}
+              </span>
             </h4>
             <el-button text @click="showAiPanel = false">
               <el-icon><Close /></el-icon>
             </el-button>
           </div>
           
-          <div v-if="aiAnalyzing" class="ai-loading">
+          <div v-if="aiAnalyzing && !aiDisplayText" class="ai-loading">
             <el-icon class="is-loading"><Loading /></el-icon>
             <span>AI正在分析数据...</span>
           </div>
           
-          <div v-else-if="aiInsights.length > 0" class="ai-insights">
-            <div
-              v-for="(insight, idx) in aiInsights"
-              :key="idx"
-              class="insight-card"
-              :class="`importance-${insight.importance}`"
-            >
-              <div class="insight-icon">{{ insight.icon }}</div>
-              <div class="insight-content">
-                <div class="insight-title">{{ insight.title }}</div>
-                <div class="insight-text">{{ insight.content }}</div>
+          <!-- 对话历史（可滚动） -->
+          <div class="ai-chat-container" ref="chatContainer">
+            <div v-for="(msg, idx) in chatHistory" :key="idx" class="chat-message" :class="msg.role">
+              <div class="chat-bubble">
+                <div v-html="formatAiText(msg.content)"></div>
               </div>
             </div>
+            <div v-if="aiAnalyzing" class="chat-message assistant">
+              <div class="chat-bubble typing">
+                <span class="typing-cursor">▌</span>
+              </div>
+            </div>
+          </div>
+          
+          <!-- 对话输入 -->
+          <div class="ai-input-area">
+            <el-input
+              v-model="userQuestion"
+              placeholder="继续追问..."
+              size="small"
+              @keyup.enter="askQuestion"
+              :disabled="aiAnalyzing"
+            />
+            <el-button size="small" type="primary" @click="askQuestion" :loading="aiAnalyzing">
+              发送
+            </el-button>
           </div>
           
           <div class="ai-actions">
             <el-button size="small" @click="analyzeData" :loading="aiAnalyzing">
               <el-icon><Refresh /></el-icon>
               重新分析
+            </el-button>
+            <el-button size="small" @click="clearChat">
+              清空对话
             </el-button>
           </div>
         </div>
@@ -1399,6 +1660,126 @@ onMounted(() => {
 .ai-actions {
   display: flex;
   justify-content: center;
+  gap: 8px;
+}
+
+/* 对话容器 */
+.ai-chat-container {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 350px;
+  min-height: 200px;
+}
+
+.ai-chat-container::-webkit-scrollbar {
+  width: 4px;
+}
+
+.ai-chat-container::-webkit-scrollbar-thumb {
+  background: rgba(139, 92, 246, 0.5);
+  border-radius: 2px;
+}
+
+.chat-message {
+  display: flex;
+}
+
+.chat-message.user {
+  justify-content: flex-end;
+}
+
+.chat-message.assistant {
+  justify-content: flex-start;
+}
+
+.chat-bubble {
+  max-width: 90%;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.chat-message.user .chat-bubble {
+  background: linear-gradient(135deg, #6366f1, #8b5cf6);
+  color: white;
+  border-bottom-right-radius: 4px;
+}
+
+.chat-message.assistant .chat-bubble {
+  background: rgba(30, 41, 59, 0.8);
+  color: #e2e8f0;
+  border-bottom-left-radius: 4px;
+}
+
+.chat-bubble.typing {
+  padding: 8px 16px;
+}
+
+/* 对话输入区 */
+.ai-input-area {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.ai-input-area .el-input {
+  flex: 1;
+}
+
+/* AI 响应样式 */
+.ai-response {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.5);
+  border-radius: 12px;
+  margin-bottom: 12px;
+}
+
+.ai-text {
+  font-size: 14px;
+  line-height: 1.8;
+  color: #e2e8f0;
+}
+
+.ai-text strong {
+  color: #a78bfa;
+  font-weight: 600;
+}
+
+.typing-cursor {
+  animation: blink 0.8s infinite;
+  color: #a78bfa;
+  font-weight: bold;
+}
+
+@keyframes blink {
+  0%, 50% { opacity: 1; }
+  51%, 100% { opacity: 0; }
+}
+
+/* AI 来源标识 */
+.ai-source-badge {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  margin-left: 8px;
+  font-weight: 500;
+}
+
+.ai-source-badge.claude {
+  background: linear-gradient(135deg, #d97706, #f59e0b);
+  color: #fff;
+}
+
+.ai-source-badge.local {
+  background: rgba(100, 116, 139, 0.3);
+  color: #94a3b8;
 }
 
 .ai-toggle-btn {

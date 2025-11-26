@@ -1,21 +1,24 @@
 # FinLab - 宏观指标汇率黄金联动分析系统
 
-完整的金融数据分析与机器学习平台，基于 **Django + Vue3 + MySQL**。
+完整的金融数据分析与机器学习平台，基于 **Django + Vue3 + MySQL + Claude AI**。
 
 ## 🎯 项目概述
 
-本项目是一个完整的金融数据分析系统，涵盖数据采集、清洗、建模、可视化和导出全流程。
+本项目是一个完整的金融数据分析系统，涵盖数据采集、清洗、建模、可视化、AI分析和导出全流程。
 
 ### 核心功能
 
 - ✅ **数据采集**: Yahoo Finance (汇率、黄金、指数)、World Bank (宏观指标)
 - ✅ **数据存储**: MySQL 时序数据库
-- ✅ **RESTful API**: 11个完整接口
-- ✅ **前端界面**: Vue3 + Element Plus + ECharts
+- ✅ **RESTful API**: 20+ 完整接口
+- ✅ **前端界面**: Vue3 + Element Plus + ECharts + Three.js
 - ✅ **数据可视化**: K线图、折线图、热力图
+- ✅ **3D数据魔方**: Three.js 交互式3D可视化，支持散点图/柱状图/曲面图
+- ✅ **AI智能助手**: Claude Sonnet 4.5 API 集成，支持多轮对话
 - ✅ **相关性分析**: 实时计算与可视化
-- ⏳ **机器学习**: 回归/分类/聚类（规划中）
-- ⏳ **数据导出**: 多格式导出（规划中）
+- ✅ **机器学习**: sklearn 回归模型训练与预测
+- ✅ **深度学习**: LSTM/GRU 时序预测 + 可解释性分析
+- ✅ **数据导出**: CSV/Excel/PDF 多格式导出
 
 ## 🏗️ 技术架构
 
@@ -23,6 +26,8 @@
 - **框架**: Django 5.2.8 + DRF 3.16
 - **数据库**: MySQL 8.0 (PyMySQL)
 - **数据处理**: pandas, numpy, scikit-learn, statsmodels
+- **深度学习**: PyTorch (LSTM/GRU)
+- **AI 集成**: Anthropic Claude API (Sonnet 4.5)
 - **数据源**: yfinance, World Bank API
 - **任务调度**: APScheduler
 
@@ -30,6 +35,7 @@
 - **框架**: Vue 3.5 + Vite
 - **UI组件**: Element Plus 2.11
 - **图表**: ECharts 6.0
+- **3D可视化**: Three.js
 - **HTTP**: Axios
 - **路由**: Vue Router 4
 
@@ -95,8 +101,13 @@ npm run dev
 | `/api/symbols/` | GET | 符号列表 | ✅ |
 | `/api/timeseries/` | GET | 时序数据 | ✅ |
 | `/api/metrics/correlation/` | POST | 相关性分析 | ✅ |
-| `/api/series/` | GET | 时间序列管理 | ✅ |
-| `/api/etl-runs/` | GET | ETL任务列表 | ✅ |
+| `/api/cube/3d-data/` | GET | 3D魔方数据 | ✅ |
+| `/api/ai/analyze/` | POST | AI智能分析 | ✅ |
+| `/api/ai/chat/` | POST | AI多轮对话 | ✅ |
+| `/api/ml/train/` | POST | ML模型训练 | ✅ |
+| `/api/ml/predict/` | POST | ML预测 | ✅ |
+| `/api/dl/train/` | POST | 深度学习训练 | ✅ |
+| `/api/dl/explain/` | POST | 模型可解释性 | ✅ |
 
 完整文档: [DjangoProject/API_DOCUMENTATION.md](./DjangoProject/API_DOCUMENTATION.md)
 
@@ -108,28 +119,33 @@ fu2/
 │   ├── api/               # 主应用
 │   │   ├── models.py      # 数据模型
 │   │   ├── views.py       # API 视图
-│   │   ├── serializers.py # DRF 序列化
+│   │   ├── ai_analysis.py # Claude AI 集成
 │   │   ├── collectors.py  # 数据采集
 │   │   └── urls.py        # 路由配置
-│   ├── DjangoProject/     # 项目配置
-│   ├── requirements.txt   # Python 依赖
-│   ├── test_api.py        # API 测试
-│   └── README.md          # 后端文档
+│   ├── deep_learning/     # 深度学习模块
+│   │   ├── models.py      # LSTM/GRU 模型
+│   │   ├── trainer.py     # 训练器
+│   │   ├── explainer.py   # 可解释性分析
+│   │   └── views.py       # DL API 视图
+│   ├── ai_chat_logs/      # AI对话记录 (Markdown)
+│   ├── ml_models/         # 机器学习模型存储
+│   ├── dl_models/         # 深度学习模型存储
+│   └── requirements.txt   # Python 依赖
 │
 ├── vue/                   # 前端 Vue 项目
 │   ├── src/
 │   │   ├── views/         # 页面组件
-│   │   │   ├── Dashboard.vue
-│   │   │   ├── DataCollect.vue
-│   │   │   ├── Visualization.vue
-│   │   │   ├── Analysis.vue
-│   │   │   ├── Models.vue
-│   │   │   └── Export.vue
+│   │   │   ├── Dashboard.vue      # 数据概览
+│   │   │   ├── DataCollect.vue    # 数据采集
+│   │   │   ├── Visualization.vue  # 数据可视化
+│   │   │   ├── DataCube.vue       # 3D数据魔方 + AI助手
+│   │   │   ├── Neural.vue         # AI决策流可视化
+│   │   │   ├── Analysis.vue       # 相关性分析
+│   │   │   ├── Models.vue         # 模型训练
+│   │   │   └── Export.vue         # 数据导出
 │   │   ├── router/        # 路由配置
-│   │   ├── api/           # API 封装
 │   │   └── utils/         # 工具函数
-│   ├── package.json       # 前端依赖
-│   └── vite.config.js     # Vite 配置
+│   └── package.json       # 前端依赖
 │
 └── README.md              # 本文件
 ```
@@ -183,10 +199,16 @@ python test_api.py
 - [x] 9个数据模型设计
 - [x] Yahoo Finance 数据采集
 - [x] World Bank 数据采集
-- [x] RESTful API 接口
+- [x] RESTful API 接口 (20+)
 - [x] ETL 任务管理
 - [x] Django Admin 管理
 - [x] 相关性计算
+- [x] Claude AI 集成 (Sonnet 4.5)
+- [x] AI 多轮对话 + 历史记录
+- [x] 机器学习模型训练 (sklearn)
+- [x] 深度学习模型 (PyTorch LSTM/GRU)
+- [x] 模型可解释性分析
+- [x] 对话记录 Markdown 导出
 
 ### ✅ 前端
 - [x] 侧边导航布局
@@ -194,27 +216,23 @@ python test_api.py
 - [x] 数据采集控制面板
 - [x] ECharts 数据可视化
 - [x] 相关性分析热力图
+- [x] 3D数据魔方 (Three.js)
+- [x] AI智能助手面板
+- [x] AI决策流可视化 (Neural)
+- [x] 模型训练界面 (ML + DL)
 - [x] 响应式设计
 
 ## 🔜 下一步计划
 
-### 数据清洗
-- [ ] 缺失值处理
-- [ ] 异常值检测
-- [ ] 归一化/标准化
-- [ ] 特征工程
+### 优化改进
+- [ ] AI 对话流式输出
+- [ ] 3D魔方性能优化
+- [ ] 模型自动调参
 
-### 机器学习
-- [ ] Ridge/XGBoost 回归
-- [ ] LightGBM 分类
-- [ ] KMeans 聚类
-- [ ] Prophet/ARIMA 时序
-
-### 导出功能
-- [ ] CSV/Excel 导出
-- [ ] PNG 图表导出
-- [ ] PDF 报告生成
-- [ ] LLM 自动摘要
+### 新功能
+- [ ] 多用户支持
+- [ ] 实时数据推送
+- [ ] 移动端适配
 
 ## 🐛 已知问题
 
@@ -285,6 +303,30 @@ MIT License
 
 ---
 
-**当前版本**: v0.2.0-alpha  
-**最后更新**: 2024-11-13  
-**状态**: ✅ 后端完成 | ✅ 前端基础完成 | ⏳ ML模块开发中
+**当前版本**: v0.5.0  
+**最后更新**: 2025-11-26  
+**状态**: ✅ 后端完成 | ✅ 前端完成 | ✅ AI集成 | ✅ ML/DL模块
+
+---
+
+## 🤖 AI 配置
+
+### Claude API 设置
+
+```powershell
+# 设置环境变量
+setx ANTHROPIC_AUTH_TOKEN "your-api-key"
+setx ANTHROPIC_BASE_URL "https://api.anthropic.com"  # 或中转站地址
+```
+
+### 调试输出
+
+AI 调用时会在 Django 终端显示：
+```
+[AI Debug] 请求模型: claude-sonnet-4-5-20250929
+[AI Debug] 实际返回模型: claude-sonnet-4-5-20250929
+```
+
+### 对话记录
+
+对话自动保存到 `DjangoProject/ai_chat_logs/chat_YYYY-MM-DD.md`

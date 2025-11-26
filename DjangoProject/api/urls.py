@@ -19,6 +19,8 @@ from .views import (
     delete_export,
     generate_pdf_report,
     get_3d_cube_data,
+    ai_analyze,
+    ai_chat,
 )
 from .ml_views import (
     train_ml_model,
@@ -63,6 +65,10 @@ urlpatterns = [
     
     # 3D数据魔方
     path('cube/3d-data/', get_3d_cube_data, name='3d-cube-data'),
+    
+    # AI 分析
+    path('ai/analyze/', ai_analyze, name='ai-analyze'),
+    path('ai/chat/', ai_chat, name='ai-chat'),
     
     # 机器学习API
     path('ml/train/', train_ml_model, name='ml-train'),

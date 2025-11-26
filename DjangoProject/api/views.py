@@ -840,3 +840,44 @@ def get_3d_cube_data(request):
         import traceback
         traceback.print_exc()
         return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@api_view(['POST'])
+def ai_analyze(request):
+    """
+    AI 分析金融数据
+    接收数据摘要，返回 AI 生成的分析报告
+    """
+    from .ai_analysis import analyze_financial_data
+    
+    try:
+        data = request.data
+        result = analyze_financial_data(data)
+        return Response(result)
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return Response({
+            'success': False,
+            'error': str(e)
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@api_view(['POST'])
+def ai_chat(request):
+    """
+    AI 对话
+    """
+    from .ai_analysis import chat_with_ai
+    
+    try:
+        data = request.data
+        result = chat_with_ai(data)
+        return Response(result)
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return Response({
+            'success': False,
+            'error': str(e)
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

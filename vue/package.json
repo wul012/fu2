@@ -17,6 +17,7 @@
     "echarts": "^6.0.0",
     "echarts-gl": "^2.0.9",
     "element-plus": "^2.11.7",
+    "three": "^0.181.2",
     "vue": "^3.5.22",
     "vue-router": "^4.6.3"
   },
