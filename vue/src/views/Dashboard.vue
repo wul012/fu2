@@ -92,7 +92,7 @@ onMounted(() => {
                 <span class="header-decoration"></span>
                 <span>可用数据系列</span>
               </div>
-              <el-button type="primary" plain round size="small" @click="$router.push('/collect')">
+              <el-button type="primary" round size="small" @click="$router.push('/collect')">
                 采集数据
               </el-button>
             </div>

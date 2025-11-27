@@ -23,6 +23,23 @@ let points = null
 let gridHelper = null
 let animationId = null
 
+// 鼠标悬停交互
+let raycaster = null
+let mouse = null
+let pointDataMap = []  // 存储每个点的数据
+
+// Tooltip 状态
+const tooltipVisible = ref(false)
+const tooltipX = ref(0)
+const tooltipY = ref(0)
+const tooltipData = ref({
+  symbol: '',
+  name: '',
+  date: '',
+  value: 0,
+  change: 0
+})
+
 // 数据
 const cubeData = ref({
   dates: [],
@@ -45,6 +62,9 @@ const uiControls = ref({
 const selectedSymbols = ref([])
 const allSymbols = computed(() => cubeData.value.symbols.map(s => s.symbol))
 
+// 轨迹线颜色（与图例匹配）
+const legendColors = ['#ff6b6b', '#ffd43b', '#51cf66', '#339af0', '#cc5de8', '#20c997']
+
 // AI助手
 const aiInsights = ref([])
 const aiResponse = ref('')  // AI 文本响应
@@ -57,13 +77,14 @@ const chatHistory = ref([])  // 对话历史
 const userQuestion = ref('')  // 用户输入
 const chatContainer = ref(null)  // 聊天容器引用
 
-// 实时统计数据
+// 实时统计数据 - 使用筛选后的数据，确保与魔方显示匹配
 const currentStats = computed(() => {
-  if (!cubeData.value.data.length || currentTimeIndex.value < 0) {
+  const filtered = filteredData.value
+  if (!filtered.data.length || currentTimeIndex.value < 0) {
     return { avgChange: 0, maxGain: 0, maxLoss: 0, volatility: 0 }
   }
   
-  const changes = cubeData.value.data.map(symbolData => {
+  const changes = filtered.data.map(symbolData => {
     if (symbolData[currentTimeIndex.value]) {
       return symbolData[currentTimeIndex.value].change_pct || 0
     }
@@ -382,14 +403,92 @@ const initThreeJS = () => {
   directionalLight.position.set(100, 100, 50)
   scene.add(directionalLight)
   
+  // 初始化 Raycaster 用于鼠标交互
+  raycaster = new THREE.Raycaster()
+  raycaster.params.Points.threshold = 5  // 点的检测阈值
+  mouse = new THREE.Vector2()
+  
+  // 添加鼠标移动事件
+  renderer.domElement.addEventListener('mousemove', onMouseMove)
+  renderer.domElement.addEventListener('mouseleave', onMouseLeave)
+  
   // 启动动画循环
   animate()
+}
+
+// 鼠标移动处理
+const onMouseMove = (event) => {
+  if (!renderer || !camera) return
+  
+  const rect = renderer.domElement.getBoundingClientRect()
+  mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1
+  mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1
+  
+  raycaster.setFromCamera(mouse, camera)
+  
+  // 计算 tooltip 位置（放在右上角，不遮挡魔方）
+  const updateTooltipPosition = () => {
+    const wrapperRect = renderer.domElement.parentElement.getBoundingClientRect()
+    // 固定在右上角
+    tooltipX.value = wrapperRect.width - 180
+    tooltipY.value = 10
+  }
+  
+  // 检测柱状图
+  if (barGroup && barGroup.children.length > 0) {
+    const intersects = raycaster.intersectObjects(barGroup.children, true)
+    if (intersects.length > 0) {
+      const point = intersects[0].point
+      const userData = intersects[0].object.userData
+      if (userData && userData.symbol) {
+        tooltipData.value = userData
+        updateTooltipPosition()
+        tooltipVisible.value = true
+        // 创建辅助线
+        createHoverLines(point.x, point.y, point.z)
+        return
+      }
+    }
+  }
+  
+  // 检测散点图和曲面图
+  if (points) {
+    raycaster.params.Points.threshold = 5
+    const intersects = raycaster.intersectObject(points, true)
+    
+    if (intersects.length > 0) {
+      const intersect = intersects[0]
+      const point = intersect.point
+      if (pointDataMap.length > 0) {
+        const idx = intersect.index !== undefined ? intersect.index : 0
+        if (pointDataMap[idx]) {
+          tooltipData.value = pointDataMap[idx]
+          updateTooltipPosition()
+          tooltipVisible.value = true
+          // 创建辅助线
+          createHoverLines(point.x, point.y, point.z)
+          return
+        }
+      }
+    }
+  }
+  
+  tooltipVisible.value = false
+  removeHoverLines()
+}
+
+// 鼠标离开处理
+const onMouseLeave = () => {
+  tooltipVisible.value = false
+  removeHoverLines()
 }
 
 // 创建网格
 // 立方体边框对象
 let cubeFrame = null
 let axesLines = []
+let sideGrids = []  // 侧面网格
+let hoverLines = null  // 悬停辅助线
 
 const createGrid = () => {
   // 移除旧的网格和边框
@@ -403,52 +502,299 @@ const createGrid = () => {
   }
   axesLines.forEach(line => scene.remove(line))
   axesLines = []
+  sideGrids.forEach(g => scene.remove(g))
+  sideGrids = []
   
   if (uiControls.value.showGrid) {
-    // 底部网格 - 更大更清晰
-    gridHelper = new THREE.GridHelper(100, 10, 0x667eea, 0x475569)
+    // 更亮的网格颜色
+    const gridColor1 = 0x8b9cf6  // 主线更亮
+    const gridColor2 = 0x5a6acf  // 次线也更亮
+    
+    // 立方体尺寸: 100(X) x 80(Y) x 100(Z)，中心在原点，Y范围 -40 到 40
+    
+    // 底部网格 (XZ平面, Y=-40)
+    gridHelper = new THREE.GridHelper(100, 10, gridColor1, gridColor2)
     gridHelper.position.y = -40
     scene.add(gridHelper)
     
-    // 立方体边框 - 更大
-    const boxGeometry = new THREE.BoxGeometry(100, 80, 100)
-    const edges = new THREE.EdgesGeometry(boxGeometry)
-    cubeFrame = new THREE.LineSegments(
-      edges,
-      new THREE.LineBasicMaterial({ color: 0x667eea, linewidth: 2, transparent: true, opacity: 0.9 })
-    )
-    cubeFrame.position.set(0, 0, 0)
+    // 创建侧面网格的辅助函数（只画水平线和垂直线，不画斜线）
+    const createSideGrid = (width, height, divisionsW, divisionsH, position, rotation) => {
+      const group = new THREE.Group()
+      const material = new THREE.LineBasicMaterial({ color: gridColor1, transparent: true, opacity: 0.8 })
+      
+      const halfW = width / 2
+      const halfH = height / 2
+      const stepW = width / divisionsW
+      const stepH = height / divisionsH
+      
+      // 水平线
+      for (let i = 0; i <= divisionsH; i++) {
+        const y = -halfH + i * stepH
+        const points = [new THREE.Vector3(-halfW, y, 0), new THREE.Vector3(halfW, y, 0)]
+        const geom = new THREE.BufferGeometry().setFromPoints(points)
+        group.add(new THREE.Line(geom, material))
+      }
+      
+      // 垂直线
+      for (let i = 0; i <= divisionsW; i++) {
+        const x = -halfW + i * stepW
+        const points = [new THREE.Vector3(x, -halfH, 0), new THREE.Vector3(x, halfH, 0)]
+        const geom = new THREE.BufferGeometry().setFromPoints(points)
+        group.add(new THREE.Line(geom, material))
+      }
+      
+      group.position.copy(position)
+      if (rotation) group.rotation.copy(rotation)
+      return group
+    }
+    
+    // 左侧网格 (YZ平面, X=-50) - 100宽 x 80高
+    const leftGrid = createSideGrid(100, 80, 10, 8, 
+      new THREE.Vector3(-50, 0, 0), 
+      new THREE.Euler(0, Math.PI / 2, 0))
+    scene.add(leftGrid)
+    sideGrids.push(leftGrid)
+    
+    // 后侧网格 (XY平面, Z=-50) - 100宽 x 80高
+    const backGrid = createSideGrid(100, 80, 10, 8, 
+      new THREE.Vector3(0, 0, -50), 
+      new THREE.Euler(0, 0, 0))
+    scene.add(backGrid)
+    sideGrids.push(backGrid)
+    
+    // 立方体边框 - 只绘制后方三个面的边界线（根据视角动态调整）
+    cubeFrame = new THREE.Group()
+    const edgeMaterial = new THREE.LineBasicMaterial({ color: 0x8b9cf6, linewidth: 2 })
+    
+    // 定义立方体的8个顶点
+    const v = {
+      // 底面 (y = -40)
+      lbf: new THREE.Vector3(-50, -40, 50),   // 左下前
+      rbf: new THREE.Vector3(50, -40, 50),    // 右下前
+      rbb: new THREE.Vector3(50, -40, -50),   // 右下后
+      lbb: new THREE.Vector3(-50, -40, -50),  // 左下后
+      // 顶面 (y = 40)
+      ltf: new THREE.Vector3(-50, 40, 50),    // 左上前
+      rtf: new THREE.Vector3(50, 40, 50),     // 右上前
+      rtb: new THREE.Vector3(50, 40, -50),    // 右上后
+      ltb: new THREE.Vector3(-50, 40, -50)    // 左上后
+    }
+    
+    // 创建单条边的函数
+    const createEdge = (p1, p2) => {
+      const geom = new THREE.BufferGeometry().setFromPoints([p1, p2])
+      return new THREE.Line(geom, edgeMaterial)
+    }
+    
+    // 底面4条边
+    cubeFrame.add(createEdge(v.lbf, v.rbf))  // 底前
+    cubeFrame.add(createEdge(v.rbf, v.rbb))  // 底右
+    cubeFrame.add(createEdge(v.rbb, v.lbb))  // 底后
+    cubeFrame.add(createEdge(v.lbb, v.lbf))  // 底左
+    
+    // 顶面4条边
+    cubeFrame.add(createEdge(v.ltf, v.rtf))  // 顶前
+    cubeFrame.add(createEdge(v.rtf, v.rtb))  // 顶右
+    cubeFrame.add(createEdge(v.rtb, v.ltb))  // 顶后
+    cubeFrame.add(createEdge(v.ltb, v.ltf))  // 顶左
+    
+    // 4条竖边
+    cubeFrame.add(createEdge(v.lbf, v.ltf))  // 左前竖
+    cubeFrame.add(createEdge(v.rbf, v.rtf))  // 右前竖
+    cubeFrame.add(createEdge(v.rbb, v.rtb))  // 右后竖
+    cubeFrame.add(createEdge(v.lbb, v.ltb))  // 左后竖
+    
     scene.add(cubeFrame)
     
-    // 坐标轴线（更粗更亮）
-    const axisMaterial = (color) => new THREE.LineBasicMaterial({ color, linewidth: 3 })
+    // 添加三个面的透明背景层，突出3D效果
+    const faceMaterial = new THREE.MeshBasicMaterial({
+      color: 0x1e3a5f,
+      transparent: true,
+      opacity: 0.66,
+      side: THREE.DoubleSide
+    })
     
-    // X轴（红色）- 时间
-    const xGeom = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(-50, -40, -50),
-      new THREE.Vector3(50, -40, -50)
-    ])
-    const xLine = new THREE.Line(xGeom, axisMaterial(0xff6b6b))
-    scene.add(xLine)
-    axesLines.push(xLine)
+    // 底面 (XZ平面, Y=-40)
+    const bottomFace = new THREE.Mesh(
+      new THREE.PlaneGeometry(100, 100),
+      faceMaterial
+    )
+    bottomFace.rotation.x = -Math.PI / 2
+    bottomFace.position.y = -40
+    scene.add(bottomFace)
+    sideGrids.push(bottomFace)
     
-    // Y轴（绿色）- 价格
-    const yGeom = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(-50, -40, -50),
-      new THREE.Vector3(-50, 40, -50)
-    ])
-    const yLine = new THREE.Line(yGeom, axisMaterial(0x51cf66))
-    scene.add(yLine)
-    axesLines.push(yLine)
+    // 左侧面 (YZ平面, X=-50)
+    const leftFace = new THREE.Mesh(
+      new THREE.PlaneGeometry(100, 80),
+      faceMaterial.clone()
+    )
+    leftFace.rotation.y = Math.PI / 2
+    leftFace.position.x = -50
+    scene.add(leftFace)
+    sideGrids.push(leftFace)
     
-    // Z轴（蓝色）- 货币对
-    const zGeom = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(-50, -40, -50),
-      new THREE.Vector3(-50, -40, 50)
-    ])
-    const zLine = new THREE.Line(zGeom, axisMaterial(0x339af0))
-    scene.add(zLine)
-    axesLines.push(zLine)
+    // 后面 (XY平面, Z=-50)
+    const backFace = new THREE.Mesh(
+      new THREE.PlaneGeometry(100, 80),
+      faceMaterial.clone()
+    )
+    backFace.position.z = -50
+    scene.add(backFace)
+    sideGrids.push(backFace)
+  }
+}
+
+// 创建悬停辅助线（从点到三个面）
+const createHoverLines = (x, y, z) => {
+  removeHoverLines()
+  
+  hoverLines = new THREE.Group()
+  
+  // 虚线材质 - 更醒目的黄色
+  const dashMaterial = new THREE.LineDashedMaterial({
+    color: 0xfbbf24,
+    dashSize: 3,
+    gapSize: 2,
+    linewidth: 2
+  })
+  
+  // 到底部 (Y=-40) - 垂直线
+  const toBottomGeom = new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(x, y, z),
+    new THREE.Vector3(x, -40, z)
+  ])
+  const toBottomLine = new THREE.Line(toBottomGeom, dashMaterial.clone())
+  toBottomLine.computeLineDistances()
+  hoverLines.add(toBottomLine)
+  
+  // 到左侧 (X=-50)
+  const toLeftGeom = new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(x, y, z),
+    new THREE.Vector3(-50, y, z)
+  ])
+  const toLeftLine = new THREE.Line(toLeftGeom, dashMaterial.clone())
+  toLeftLine.computeLineDistances()
+  hoverLines.add(toLeftLine)
+  
+  // 到后侧 (Z=-50)
+  const toBackGeom = new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(x, y, z),
+    new THREE.Vector3(x, y, -50)
+  ])
+  const toBackLine = new THREE.Line(toBackGeom, dashMaterial.clone())
+  toBackLine.computeLineDistances()
+  hoverLines.add(toBackLine)
+  
+  // 在三个面上添加交点标记（小圆圈）
+  const markerGeom = new THREE.SphereGeometry(1.5, 8, 8)
+  const markerMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 })
+  
+  // 底部交点
+  const bottomMarker = new THREE.Mesh(markerGeom, markerMat)
+  bottomMarker.position.set(x, -40, z)
+  hoverLines.add(bottomMarker)
+  
+  // 左侧交点
+  const leftMarker = new THREE.Mesh(markerGeom, markerMat.clone())
+  leftMarker.position.set(-50, y, z)
+  hoverLines.add(leftMarker)
+  
+  // 后侧交点
+  const backMarker = new THREE.Mesh(markerGeom, markerMat.clone())
+  backMarker.position.set(x, y, -50)
+  hoverLines.add(backMarker)
+  
+  scene.add(hoverLines)
+}
+
+// 移除悬停辅助线
+const removeHoverLines = () => {
+  if (hoverLines) {
+    hoverLines.children.forEach(line => {
+      line.geometry.dispose()
+      line.material.dispose()
+    })
+    scene.remove(hoverLines)
+    hoverLines = null
+  }
+}
+
+// 根据相机位置更新格线位置和边界线显示（始终在视角后方）
+const updateGridPositions = () => {
+  if (!camera || sideGrids.length < 2) return
+  
+  const leftGrid = sideGrids[0]
+  const backGrid = sideGrids[1]
+  
+  const camX = camera.position.x > 0
+  const camZ = camera.position.z > 0
+  
+  // 根据相机X位置决定左/右侧格线位置
+  if (camX) {
+    leftGrid.position.x = -50
+    leftGrid.rotation.y = Math.PI / 2
+  } else {
+    leftGrid.position.x = 50
+    leftGrid.rotation.y = -Math.PI / 2
+  }
+  
+  // 根据相机Z位置决定前/后侧格线位置
+  if (camZ) {
+    backGrid.position.z = -50
+    backGrid.rotation.y = 0
+  } else {
+    backGrid.position.z = 50
+    backGrid.rotation.y = Math.PI
+  }
+  
+  // 更新透明面板位置（跟随格线）
+  if (sideGrids.length >= 5) {
+    const leftFace = sideGrids[3]
+    const backFace = sideGrids[4]
+    
+    // 左/右侧面
+    if (camX) {
+      leftFace.position.x = -50
+      leftFace.rotation.y = Math.PI / 2
+    } else {
+      leftFace.position.x = 50
+      leftFace.rotation.y = -Math.PI / 2
+    }
+    
+    // 前/后面
+    if (camZ) {
+      backFace.position.z = -50
+      backFace.rotation.y = 0
+    } else {
+      backFace.position.z = 50
+      backFace.rotation.y = Math.PI
+    }
+  }
+  
+  // 更新边界线显示（只显示后方的边界线）
+  // cubeFrame.children 顺序: 0-3底面4边, 4-7顶面4边, 8-11竖边4条
+  // 底面: 0前 1右 2后 3左 | 顶面: 4前 5右 6后 7左 | 竖边: 8左前 9右前 10右后 11左后
+  if (cubeFrame && cubeFrame.children.length === 12) {
+    const edges = cubeFrame.children
+    
+    // 底面边
+    edges[0].visible = !camZ  // 底前：相机在后时显示
+    edges[1].visible = !camX  // 底右：相机在左时显示
+    edges[2].visible = camZ   // 底后：相机在前时显示
+    edges[3].visible = camX   // 底左：相机在右时显示
+    
+    // 顶面边
+    edges[4].visible = !camZ  // 顶前
+    edges[5].visible = !camX  // 顶右
+    edges[6].visible = camZ   // 顶后
+    edges[7].visible = camX   // 顶左
+    
+    // 竖边
+    edges[8].visible = !camX && !camZ   // 左前竖
+    edges[9].visible = camX && !camZ    // 右前竖
+    edges[10].visible = camX && camZ    // 右后竖
+    edges[11].visible = !camX && camZ   // 左后竖
   }
 }
 
@@ -461,6 +807,9 @@ const animate = () => {
     orbitControls.autoRotate = uiControls.value.autoRotate
     orbitControls.update()
   }
+  
+  // 根据视角更新格线位置
+  updateGridPositions()
   
   // 渲染
   if (renderer && scene && camera) {
@@ -512,7 +861,7 @@ const renderChart = () => {
   const dateCount = dates.length
   const symbolCount = symbols.length
   
-  // 归一化范围
+  // 归一化范围 - 确保在魔方边界内（X: -45到45, Z: -45到45, Y: -35到35）
   const xScale = 90 / Math.max(dateCount - 1, 1)
   const zScale = 90 / Math.max(symbolCount - 1, 1)
   
@@ -528,12 +877,22 @@ const renderChart = () => {
     return { min, max, range: (max - min) || 1 }
   })
   
-  // Y 归一化函数 - 按货币对单独归一化，确保在魔方内
+  // 坐标归一化函数 - 确保在魔方边界内
+  const normalizeX = (dateIdx) => {
+    const x = dateIdx * xScale - 45
+    return Math.max(-45, Math.min(45, x))  // 强制限制在边界内
+  }
+  
+  const normalizeZ = (symbolIdx) => {
+    const z = symbolIdx * zScale - 45
+    return Math.max(-45, Math.min(45, z))  // 强制限制在边界内
+  }
+  
   const normalizeY = (value, symbolIdx) => {
     const { min, range } = symbolRanges[symbolIdx] || { min: 0, range: 1 }
     const normalized = (value - min) / range  // 0 到 1
-    const y = normalized * 50 - 25  // -25 到 25
-    return Math.max(-30, Math.min(30, y))  // 强制限制
+    const y = normalized * 60 - 30  // -30 到 30
+    return Math.max(-35, Math.min(35, y))  // 强制限制在边界内
   }
   
   const currentIdx = currentTimeIndex.value
@@ -568,19 +927,19 @@ const renderChart = () => {
           const point = rawData[symbolIdx][dateIdx]
           const changePct = point.change_pct || 0
           
-          const x = dateIdx * xScale - 45
-          const z = symbolIdx * zScale - 45
+          const x = normalizeX(dateIdx)
+          const z = normalizeZ(symbolIdx)
           const height = normalizeY(point.value, symbolIdx) + 40  // 从底部开始
           
-          // 时间高亮
-          const timeDist = currentIdx - dateIdx
+          // 时间高亮：已播放的柱子保持高亮
           const isCurrent = dateIdx === currentIdx
           const isFuture = dateIdx > currentIdx
+          const isPast = dateIdx < currentIdx
           
-          let opacity = 0.8
-          if (isFuture) opacity = 0.15
-          else if (isCurrent) opacity = 1
-          else if (timeDist <= 2) opacity = 0.7 - timeDist * 0.15
+          let opacity = 0.9
+          if (isFuture) opacity = 0.1  // 未来的很暗
+          else if (isCurrent) opacity = 1  // 当前最亮
+          else if (isPast) opacity = 0.85  // 已播放的保持亮
           
           const barWidth = Math.min(xScale * 0.6, zScale * 0.6, 8)
           const geometry = new THREE.BoxGeometry(barWidth, height, barWidth)
@@ -593,6 +952,15 @@ const renderChart = () => {
           
           const bar = new THREE.Mesh(geometry, material)
           bar.position.set(x, height / 2 - 40, z)
+          
+          // 存储数据用于悬停显示
+          bar.userData = {
+            symbol: symbol.symbol,
+            name: symbol.name,
+            date: date,
+            value: point.value,
+            change: changePct
+          }
           
           if (isCurrent) {
             bar.material.emissive = new THREE.Color(0xfbbf24)
@@ -656,6 +1024,9 @@ const renderChart = () => {
     const colors = []
     const sizes = []
     
+    // 清空并重建点数据映射
+    pointDataMap = []
+    
     // 为每个货币对创建轨迹线
     linesGroup = new THREE.Group()
     const symbolColors = [0xff6b6b, 0xffd43b, 0x51cf66, 0x339af0, 0xcc5de8, 0x20c997]
@@ -669,12 +1040,21 @@ const renderChart = () => {
           const point = rawData[symbolIdx][dateIdx]
           const changePct = point.change_pct || 0
           
-          const x = dateIdx * xScale - 45
+          const x = normalizeX(dateIdx)
           const y = normalizeY(point.value, symbolIdx)
-          const z = symbolIdx * zScale - 45
+          const z = normalizeZ(symbolIdx)
           
           positions.push(x, y, z)
           linePoints.push(new THREE.Vector3(x, y, z))
+          
+          // 存储点数据用于悬停显示
+          pointDataMap.push({
+            symbol: symbol.symbol,
+            name: symbol.name,
+            date: date,
+            value: point.value,
+            change: changePct
+          })
           
           const color = getColor(changePct)
           
@@ -693,8 +1073,12 @@ const renderChart = () => {
           colors.push(color.r * alpha, color.g * alpha, color.b * alpha)
           sizes.push(size)
           
-          // 线的颜色：已播放的亮，未播放的暗
-          const lineAlpha = isFuture ? 0.2 : 1.0
+          // 线的颜色：已走过的亮，未来的暗
+          let lineAlpha = 0.2
+          if (!isFuture) {
+            // 已经走过的（包括当前）都是亮的
+            lineAlpha = 1.0
+          }
           lineColors.push(color.r * lineAlpha, color.g * lineAlpha, color.b * lineAlpha)
         }
       })
@@ -720,6 +1104,31 @@ const renderChart = () => {
         const line = new Line2(lineGeom, lineMat)
         line.computeLineDistances()
         linesGroup.add(line)
+        
+        // 在轨迹线上添加节点小球
+        const baseColor = symbolColors[symbolIdx % symbolColors.length]
+        linePoints.forEach((p, pIdx) => {
+          const isCurrent = pIdx === currentIdx
+          const isFuture = pIdx > currentIdx
+          
+          // 球体大小：当前点大，已播放中等，未来小
+          const sphereSize = isCurrent ? 4 : (isFuture ? 1.5 : 2.5)
+          const sphereGeom = new THREE.SphereGeometry(sphereSize, 12, 12)
+          
+          // 球体颜色和透明度
+          const sphereAlpha = isFuture ? 0.2 : 1.0
+          // 当前点用白色高亮
+          const sphereColor = isCurrent ? 0xffffff : baseColor
+          const sphereMat = new THREE.MeshBasicMaterial({
+            color: sphereColor,
+            transparent: true,
+            opacity: sphereAlpha
+          })
+          
+          const sphere = new THREE.Mesh(sphereGeom, sphereMat)
+          sphere.position.copy(p)
+          linesGroup.add(sphere)
+        })
       }
     })
     
@@ -784,6 +1193,11 @@ const playTimeline = () => {
 
 // 轻量级数据高亮更新
 const updateDataHighlight = () => {
+  // 所有图表类型都完整重绘，确保轨迹线颜色正确更新
+  renderChart()
+  return
+  
+  // 以下代码保留但不执行
   const chartType = uiControls.value.chartType
   
   // 柱状图和曲面图需要完整重绘
@@ -933,6 +1347,11 @@ onMounted(() => {
 onUnmounted(() => {
   cleanup()
   window.removeEventListener('resize', handleResize)
+  // 清理鼠标事件监听
+  if (renderer && renderer.domElement) {
+    renderer.domElement.removeEventListener('mousemove', onMouseMove)
+    renderer.domElement.removeEventListener('mouseleave', onMouseLeave)
+  }
 })
 </script>
 
@@ -1075,6 +1494,27 @@ onUnmounted(() => {
         <div v-loading="loading" class="chart-wrapper">
           <div ref="chartRef" class="chart-container"></div>
           
+          <!-- 悬浮播放/暂停按钮 -->
+          <div class="floating-play-btn" v-if="cubeData.dates.length" @click="playTimeline">
+            <el-icon v-if="!isPlaying"><VideoPlay /></el-icon>
+            <el-icon v-else><VideoPause /></el-icon>
+          </div>
+          
+          <!-- 数据点悬停提示 -->
+          <div 
+            v-show="tooltipVisible" 
+            class="data-tooltip"
+            :style="{ left: tooltipX + 'px', top: tooltipY + 'px' }"
+          >
+            <div class="tooltip-title">{{ tooltipData.symbol }}</div>
+            <div class="tooltip-line">{{ tooltipData.name }}</div>
+            <div class="tooltip-line">日期: {{ tooltipData.date }}</div>
+            <div class="tooltip-line">价格: {{ Number(tooltipData.value || 0).toFixed(4) }}</div>
+            <div class="tooltip-line" :class="tooltipData.change >= 0 ? 'positive' : 'negative'">
+              涨跌: {{ tooltipData.change >= 0 ? '+' : '' }}{{ Number(tooltipData.change || 0).toFixed(2) }}%
+            </div>
+          </div>
+          
           <!-- 时间轴指示器 -->
           <div class="timeline-indicator" v-if="cubeData.dates.length">
             <div class="current-date">
@@ -1136,7 +1576,7 @@ onUnmounted(() => {
                 :key="idx"
                 class="legend-item"
               >
-                <span class="legend-marker" :style="{ backgroundColor: `hsl(${idx * 45}, 70%, 60%)` }"></span>
+                <span class="legend-marker" :style="{ backgroundColor: legendColors[idx % legendColors.length] }"></span>
                 <span class="legend-label">{{ symbol.symbol }}</span>
                 <span class="legend-name">{{ symbol.name }}</span>
               </div>
@@ -1328,6 +1768,36 @@ onUnmounted(() => {
 .chart-container {
   width: 100%;
   height: calc(100% - 120px);
+}
+
+/* 悬浮播放/暂停按钮 */
+.floating-play-btn {
+  position: absolute;
+  bottom: 100px;
+  left: 40%;
+  transform: translateX(-50%);
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.9), rgba(139, 92, 246, 0.9));
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 100;
+  transition: all 0.3s ease;
+  box-shadow: 0 4px 20px rgba(99, 102, 241, 0.5);
+}
+
+.floating-play-btn:hover {
+  transform: translateX(-50%) scale(1.1);
+  box-shadow: 0 6px 30px rgba(99, 102, 241, 0.7);
+}
+
+.floating-play-btn .el-icon {
+  font-size: 28px;
+  color: white;
 }
 
 .timeline-indicator {
@@ -1833,5 +2303,40 @@ onUnmounted(() => {
 
 .control-panel :deep(.el-divider) {
   border-color: rgba(255, 255, 255, 0.15) !important;
+}
+
+/* 数据点悬停提示框 - 白色简洁风格 */
+.data-tooltip {
+  position: absolute;
+  z-index: 9999;
+  background: #fff;
+  border-radius: 4px;
+  padding: 10px 14px;
+  box-shadow: 0 3px 14px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  min-width: 100px;
+  color: #333;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.tooltip-title {
+  font-weight: 600;
+  font-size: 15px;
+  color: #333;
+  margin-bottom: 4px;
+}
+
+.tooltip-line {
+  color: #555;
+}
+
+.tooltip-line.positive {
+  color: #22c55e;
+}
+
+.tooltip-line.negative {
+  color: #ef4444;
 }
 </style>

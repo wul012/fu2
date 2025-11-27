@@ -68,7 +68,9 @@ const trainForm = reactive({
 const modelTypes = [
   { value: 'ridge', label: 'Ridge 回归 (Ridge Regression)', desc: 'L2正则化线性回归' },
   { value: 'lasso', label: 'Lasso 回归 (Lasso Regression)', desc: 'L1正则化线性回归' },
-  { value: 'rf', label: '随机森林 (Random Forest)', desc: '集成学习方法' }
+  { value: 'elasticnet', label: 'ElasticNet (弹性网络)', desc: 'L1+L2混合正则化，综合Ridge和Lasso优点' },
+  { value: 'rf', label: '随机森林 (Random Forest)', desc: '集成学习方法' },
+  { value: 'xgboost', label: 'XGBoost (极端梯度提升)', desc: '高性能梯度提升树，通常表现最佳' }
 ]
 
 // 加载数据
@@ -390,7 +392,8 @@ const getModelTypeTag = (type) => {
   const map = {
     'ridge': { text: 'Ridge', type: 'primary' },
     'lasso': { text: 'Lasso', type: 'success' },
-    'rf': { text: 'Random Forest', type: 'warning' },
+    'elasticnet': { text: 'ElasticNet', type: 'success' },
+    'rf': { text: 'RandomForest', type: 'warning' },
     'xgboost': { text: 'XGBoost', type: 'danger' },
     'direction_logreg_calibrated': { text: 'LogReg (Cal)', type: 'primary' },
     'logreg': { text: 'LogReg', type: 'primary' },
@@ -398,7 +401,7 @@ const getModelTypeTag = (type) => {
     'svm': { text: 'SVM', type: 'warning' },
     'gbm': { text: 'GBM', type: 'danger' }
   }
-  return map[type] || { text: type.length > 12 ? type.substring(0, 10) + '...' : type, type: 'info' }
+  return map[type] || { text: type, type: 'info' }
 }
 
 onMounted(() => {
@@ -477,7 +480,7 @@ watch(() => [route.query.tab, route.query.path], async ([tab, path]) => {
               </template>
             </el-table-column>
             
-            <el-table-column prop="model_type" label="类型 (Type)" width="130" align="center">
+            <el-table-column prop="model_type" label="类型 (Type)" width="150" align="center">
               <template #default="scope">
                 <el-tag 
                   :type="getModelTypeTag(scope.row.model_type).type" 

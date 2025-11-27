@@ -216,3 +216,51 @@
 - samples: train 373, test 94
 - metrics: R2 0.845364818925127, RMSE 0.011318690976096528, MAE 0.006990808178071231
 
+## 2025-11-27 08:11:49
+- task: regression
+- model: ridge
+- target: USDCNY=X
+- horizon: 1
+- features: 48
+- samples: train 373, test 94
+- metrics: R2 0.8244737151116539, RMSE 0.012059050940715467, MAE 0.0085946593936769
+
+## 2025-11-27 08:14:10
+- task: regression
+- model: rf
+- target: USDCNY=X
+- horizon: 1
+- features: 48
+- samples: train 373, test 94
+- metrics: R2 0.7156557746381864, RMSE 0.01534844052647849, MAE 0.011790104445718886
+
+## 2025-11-27 08:23:44
+- task: regression
+- model: elasticnet
+- target: USDCNY=X
+- horizon: 1
+- features: 48
+- samples: train 373, test 94
+- metrics: R2 0.8490927155161099, RMSE 0.01118142490582605, MAE 0.00706322416324107
+
+## 2025-11-27 08:28:17
+- task: regression
+- model: xgboost
+- target: USDCNY=X
+- horizon: 1
+- features: 48
+- samples: train 373, test 94
+- metrics: R2 0.7152669773342963, RMSE 0.01535893026614766, MAE 0.011618498262445988
+
+## 2025-11-27 09:09:15
+- task: classification
+- model: direction_logreg_calibrated
+- target: EURUSD=X
+- horizon: 1
+- label_threshold: 0.0015
+- C: 0.5
+- decision_threshold: 0.45
+- features: 20
+- samples: train 221, val 48, test 48
+- metrics: Acc 0.9167, Rec 0.8333, F1 0.9091, BalAcc 0.9167
+

@@ -3,14 +3,15 @@ import { useRoute } from 'vue-router'
 
 const route = useRoute()
 
+// 按功能深浅递进排序：基础 → 分析 → sklearn模型 → 高级可视化 → PyTorch AI → 导出
 const menuItems = [
   { path: '/dashboard', icon: 'DataAnalysis', title: '数据概览 (Dashboard)' },
   { path: '/collect', icon: 'Download', title: '数据采集 (Collect)' },
   { path: '/visualization', icon: 'TrendCharts', title: '数据可视化 (Visualization)' },
-  { path: '/cube', icon: 'Box', title: '3D数据魔方 (Cube)' },
-  { path: '/decision-flow', icon: 'MagicStick', title: 'AI决策流 (Neural)' },
   { path: '/analysis', icon: 'Grid', title: '相关性分析 (Analysis)' },
   { path: '/models', icon: 'Setting', title: '模型训练 (Models)' },
+  { path: '/cube', icon: 'Box', title: '3D数据魔方 (Cube)' },
+  { path: '/decision-flow', icon: 'MagicStick', title: 'AI决策流 (Neural)' },
   { path: '/export', icon: 'DocumentCopy', title: '数据导出 (Export)' }
 ]
 </script>

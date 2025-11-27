@@ -5,7 +5,7 @@ import pandas as pd
 import numpy as np
 from sklearn.model_selection import train_test_split, cross_val_score, TimeSeriesSplit
 from sklearn.preprocessing import StandardScaler
-from sklearn.linear_model import Ridge, Lasso
+from sklearn.linear_model import Ridge, Lasso, ElasticNet
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import mean_squared_error, r2_score, mean_absolute_error
 import joblib
@@ -53,6 +53,11 @@ class MLModel:
         elif self.model_type == 'lasso':
             alpha = self.kwargs.get('alpha', 1.0)
             self.model = Lasso(alpha=alpha, random_state=42)
+        
+        elif self.model_type == 'elasticnet':
+            alpha = self.kwargs.get('alpha', 1.0)
+            l1_ratio = self.kwargs.get('l1_ratio', 0.5)  # 0=Ridge, 1=Lasso, 0.5=混合
+            self.model = ElasticNet(alpha=alpha, l1_ratio=l1_ratio, random_state=42)
         
         elif self.model_type == 'rf':
             n_estimators = self.kwargs.get('n_estimators', 100)
@@ -183,7 +188,7 @@ class MLModel:
         try:
             if self.model_type in ['rf', 'xgboost'] and hasattr(self.model, 'feature_importances_'):
                 importance = self.model.feature_importances_
-            elif self.model_type in ['ridge', 'lasso'] and hasattr(self.model, 'coef_'):
+            elif self.model_type in ['ridge', 'lasso', 'elasticnet'] and hasattr(self.model, 'coef_'):
                 importance = np.abs(self.model.coef_)
         except Exception as e:
             logger.warning(f"Failed to get feature importance: {str(e)}")
@@ -228,7 +233,7 @@ class MLModel:
 
         # 兼容自定义/分类模型：若 model_type 不在已知集合，先用 'ridge' 占位再覆盖属性
         saved_type = data.get('model_type', 'ridge')
-        known = {'ridge', 'lasso', 'rf', 'xgboost'}
+        known = {'ridge', 'lasso', 'elasticnet', 'rf', 'xgboost'}
         init_type = saved_type if saved_type in known else 'ridge'
         instance = cls(model_type=init_type)
         instance.model = data.get('model', None)
@@ -278,6 +283,17 @@ def train_model_pipeline(feature_df: pd.DataFrame, config: dict) -> dict:
         elif model_type == 'lasso':
             for a in [0.001, 0.01, 0.1, 1.0, 10.0]:
                 candidate_models.append(('lasso', Lasso(alpha=a, random_state=42), {'alpha': a}))
+        elif model_type == 'elasticnet':
+            for a in [0.01, 0.1, 1.0, 10.0]:
+                for l1 in [0.2, 0.5, 0.8]:  # L1比例：0.2偏Ridge，0.8偏Lasso
+                    candidate_models.append(('elasticnet', ElasticNet(alpha=a, l1_ratio=l1, random_state=42), {'alpha': a, 'l1_ratio': l1}))
+        elif model_type == 'xgboost' and XGBOOST_AVAILABLE:
+            from xgboost import XGBRegressor
+            for n in [100, 200]:
+                for md in [3, 6]:
+                    for lr in [0.05, 0.1]:
+                        est = XGBRegressor(n_estimators=n, max_depth=md, learning_rate=lr, random_state=42, n_jobs=1)
+                        candidate_models.append(('xgboost', est, {'n_estimators': n, 'max_depth': md, 'learning_rate': lr}))
         elif model_type == 'rf':
             for n in [200, 400]:
                 for md in [None, 6, 10]:

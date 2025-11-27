@@ -51,6 +51,7 @@ class ModelExplainer:
         self.feature_names = checkpoint.get('feature_names', [])
         self.scaler = checkpoint.get('scaler')
         self.metrics = checkpoint.get('metrics', {})
+        self.history = checkpoint.get('history', {})
         
         # 重建模型
         input_size = len(self.feature_names)
@@ -121,6 +122,7 @@ class ModelExplainer:
             'feature_importance': feature_importance,
             'network_structure': network_structure,
             'particle_flow': particle_flow,
+            'history': self.history,  # 训练历史
             'model_info': {
                 'path': self.model_path,
                 'metrics': self.metrics,

@@ -13,6 +13,7 @@ const predicting = ref(false)
 const models = ref([])
 const selectedModel = ref(null)
 const explainResult = ref(null)
+const trainingHistory = ref(null)  // 保存训练历史用于显示曲线
 
 // 训练配置
 const trainForm = reactive({
@@ -84,6 +85,9 @@ const handleTrain = async () => {
     
     // 显示训练结果
     if (res.data.history) {
+      trainingHistory.value = res.data.history
+      // 等待 DOM 更新后再渲染图表
+      await nextTick()
       renderLossChart(res.data.history)
     }
     
@@ -109,6 +113,13 @@ const selectModel = async (model) => {
     })
     
     explainResult.value = res.data
+    
+    // 加载训练历史并渲染曲线
+    if (res.data.history && res.data.history.train_loss) {
+      trainingHistory.value = res.data.history
+      await nextTick()
+      renderLossChart(res.data.history)
+    }
     
     // 渲染可视化
     await nextTick()
@@ -683,10 +694,11 @@ onBeforeUnmount(() => {
           <!-- 训练曲线 -->
           <div class="visualization-card">
             <h3>训练曲线</h3>
-            <div ref="lossChartRef" class="chart-container">
-              <div v-if="!lossChart" class="chart-placeholder">
+            <div class="chart-container">
+              <div v-show="!trainingHistory" class="chart-placeholder">
                 <span>训练后显示</span>
               </div>
+              <div ref="lossChartRef" v-show="trainingHistory" style="width: 100%; height: 100%;"></div>
             </div>
           </div>
 
