@@ -51,11 +51,8 @@ const cubeData = ref({
 const uiControls = ref({
   days: 30,
   playSpeed: 1000,  // 1秒更新一次，每次都渲染，保证流畅
-  viewAngle: 30,
-  autoRotate: false,
   showGrid: true,
-  colorScheme: 'gradient',
-  chartType: 'scatter3D' // scatter3D, surface, line3D
+  chartType: 'trajectory'  // trajectory: 轨迹图, barTrajectory: 柱状轨迹图
 })
 
 // 货币对筛选
@@ -927,30 +924,25 @@ const renderChart = () => {
   const currentIdx = currentTimeIndex.value
   const chartType = uiControls.value.chartType
   
-  // 获取颜色
+  // 获取颜色（红涨绿跌）
   const getColor = (changePct) => {
-    if (uiControls.value.colorScheme === 'gradient') {
-      if (changePct > 0) {
-        return new THREE.Color(0.94, 0.27, 0.27)
-      } else {
-        return new THREE.Color(0.13, 0.77, 0.37)
-      }
+    if (changePct > 0) {
+      return new THREE.Color(0.94, 0.27, 0.27)  // 红色-涨
     } else {
-      const t = (changePct + 5) / 10
-      return new THREE.Color(
-        Math.min(1, t * 2),
-        1 - Math.abs(t - 0.5) * 2,
-        Math.min(1, (1 - t) * 2)
-      )
+      return new THREE.Color(0.13, 0.77, 0.37)  // 绿色-跌
     }
   }
   
-  // 根据图表类型渲染
-  if (chartType === 'bar3D') {
-    // 柱状图
+  // 柱状轨迹图
+  if (chartType === 'barTrajectory') {
     barGroup = new THREE.Group()
+    linesGroup = new THREE.Group()
+    const symbolColorHex = [0xff6b6b, 0xffd43b, 0x51cf66, 0x339af0, 0xcc5de8, 0x20c997]
     
     symbols.forEach((symbol, symbolIdx) => {
+      const linePoints = []
+      const lineColors = []
+      
       dates.forEach((date, dateIdx) => {
         if (rawData[symbolIdx] && rawData[symbolIdx][dateIdx]) {
           const point = rawData[symbolIdx][dateIdx]
@@ -958,23 +950,21 @@ const renderChart = () => {
           
           const x = normalizeX(dateIdx)
           const z = normalizeZ(symbolIdx)
-          const height = normalizeY(point.value, symbolIdx) + 40  // 从底部开始
+          const height = Math.max(5, normalizeY(point.value, symbolIdx) + 40)
           
-          // 时间高亮：已播放的柱子保持高亮
+          // 时间状态
           const isCurrent = dateIdx === currentIdx
           const isFuture = dateIdx > currentIdx
-          const isPast = dateIdx < currentIdx
           
-          let opacity = 0.9
-          if (isFuture) opacity = 0.1  // 未来的很暗
-          else if (isCurrent) opacity = 1  // 当前最亮
-          else if (isPast) opacity = 0.85  // 已播放的保持亮
+          // 透明度：未来暗，过去亮
+          let opacity = isFuture ? 0.2 : (isCurrent ? 1 : 0.85)
           
-          const barWidth = Math.min(xScale * 0.6, zScale * 0.6, 8)
+          // 柱子：货币对颜色
+          const barWidth = Math.min(xScale * 0.5, zScale * 0.5, 6)
           const geometry = new THREE.BoxGeometry(barWidth, height, barWidth)
-          const color = getColor(changePct)
-          const material = new THREE.MeshLambertMaterial({
-            color: color,
+          const symbolColor = new THREE.Color(legendColors[symbolIdx % legendColors.length])
+          const material = new THREE.MeshBasicMaterial({
+            color: symbolColor,
             transparent: true,
             opacity: opacity
           })
@@ -991,128 +981,29 @@ const renderChart = () => {
             change: changePct
           }
           
+          // 当前柱子白色边框高亮
           if (isCurrent) {
-            bar.material.emissive = new THREE.Color(0xfbbf24)
-            bar.material.emissiveIntensity = 0.3
+            const edges = new THREE.EdgesGeometry(geometry)
+            const edgeMat = new THREE.LineBasicMaterial({ color: 0xffffff, linewidth: 2 })
+            const wireframe = new THREE.LineSegments(edges, edgeMat)
+            wireframe.position.copy(bar.position)
+            barGroup.add(wireframe)
           }
           
           barGroup.add(bar)
-        }
-      })
-    })
-    
-    scene.add(barGroup)
-    
-  } else if (chartType === 'surface') {
-    // 曲面图
-    const width = dateCount
-    const depth = symbolCount
-    const geometry = new THREE.PlaneGeometry(90, 90, width - 1, depth - 1)
-    const posAttr = geometry.getAttribute('position')
-    const colorArray = []
-    
-    for (let j = 0; j < depth; j++) {
-      for (let i = 0; i < width; i++) {
-        const idx = j * width + i
-        const point = rawData[j] && rawData[j][i]
-        
-        if (point) {
-          const y = normalizeY(point.value, j)
-          posAttr.setY(idx, y)
           
-          const color = getColor(point.change_pct || 0)
-          const timeDist = currentIdx - i
-          const isFuture = i > currentIdx
-          let alpha = isFuture ? 0.3 : (i === currentIdx ? 1 : 0.7)
+          // 轨迹线点
+          const topY = height - 40
+          linePoints.push(new THREE.Vector3(x, topY, z))
           
-          colorArray.push(color.r * alpha, color.g * alpha, color.b * alpha)
-        } else {
-          colorArray.push(0.3, 0.3, 0.3)
-        }
-      }
-    }
-    
-    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colorArray, 3))
-    geometry.computeVertexNormals()
-    
-    const material = new THREE.MeshLambertMaterial({
-      vertexColors: true,
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0.9
-    })
-    
-    points = new THREE.Mesh(geometry, material)
-    points.rotation.x = -Math.PI / 2
-    points.position.y = 0
-    scene.add(points)
-    
-  } else {
-    // 散点图（默认）+ 轨迹线
-    const positions = []
-    const colors = []
-    const sizes = []
-    
-    // 清空并重建点数据映射
-    pointDataMap = []
-    
-    // 为每个货币对创建轨迹线
-    linesGroup = new THREE.Group()
-    const symbolColors = [0xff6b6b, 0xffd43b, 0x51cf66, 0x339af0, 0xcc5de8, 0x20c997]
-    
-    symbols.forEach((symbol, symbolIdx) => {
-      const linePoints = []
-      const lineColors = []
-      
-      dates.forEach((date, dateIdx) => {
-        if (rawData[symbolIdx] && rawData[symbolIdx][dateIdx]) {
-          const point = rawData[symbolIdx][dateIdx]
-          const changePct = point.change_pct || 0
-          
-          const x = normalizeX(dateIdx)
-          const y = normalizeY(point.value, symbolIdx)
-          const z = normalizeZ(symbolIdx)
-          
-          positions.push(x, y, z)
-          linePoints.push(new THREE.Vector3(x, y, z))
-          
-          // 存储点数据用于悬停显示
-          pointDataMap.push({
-            symbol: symbol.symbol,
-            name: symbol.name,
-            date: date,
-            value: point.value,
-            change: changePct
-          })
-          
-          const color = getColor(changePct)
-          
-          // 时间高亮
-          const timeDist = currentIdx - dateIdx
-          const isCurrent = dateIdx === currentIdx
-          const isFuture = dateIdx > currentIdx
-          const isRecent = timeDist > 0 && timeDist <= 2
-          
-          let alpha = 1, size = 8
-          if (isFuture) { alpha = 0.15; size = 4 }
-          else if (isCurrent) { alpha = 1; size = 16 }
-          else if (isRecent) { alpha = 0.7 - timeDist * 0.2; size = 12 - timeDist * 2 }
-          else { alpha = 0.6; size = 6 }
-          
-          colors.push(color.r * alpha, color.g * alpha, color.b * alpha)
-          sizes.push(size)
-          
-          // 线的颜色：已走过的亮，未来的暗
-          let lineAlpha = 0.2
-          if (!isFuture) {
-            // 已经走过的（包括当前）都是亮的
-            lineAlpha = 1.0
-          }
-          lineColors.push(color.r * lineAlpha, color.g * lineAlpha, color.b * lineAlpha)
+          // 线颜色：涨跌色
+          const lineColor = getColor(changePct)
+          const lineAlpha = isFuture ? 0.2 : 1.0
+          lineColors.push(lineColor.r * lineAlpha, lineColor.g * lineAlpha, lineColor.b * lineAlpha)
         }
       })
       
-      // 创建该货币对的轨迹线（完整显示，用颜色区分已播放/未播放）
+      // 创建连接柱顶的轨迹线
       if (linePoints.length > 1) {
         const linePositions = []
         linePoints.forEach(p => linePositions.push(p.x, p.y, p.z))
@@ -1124,7 +1015,7 @@ const renderChart = () => {
         const lineMat = new LineMaterial({
           color: 0xffffff,
           vertexColors: true,
-          linewidth: 3,  // 线宽
+          linewidth: 3,
           transparent: true,
           opacity: 1.0,
           resolution: new THREE.Vector2(window.innerWidth, window.innerHeight)
@@ -1133,70 +1024,158 @@ const renderChart = () => {
         const line = new Line2(lineGeom, lineMat)
         line.computeLineDistances()
         linesGroup.add(line)
-        
-        // 在轨迹线上添加节点小球
-        const baseColor = symbolColors[symbolIdx % symbolColors.length]
-        linePoints.forEach((p, pIdx) => {
-          const isCurrent = pIdx === currentIdx
-          const isFuture = pIdx > currentIdx
-          
-          // 球体大小：当前点大，已播放中等，未来小
-          const sphereSize = isCurrent ? 2.5 : (isFuture ? 1 : 1.5)
-          const sphereGeom = new THREE.SphereGeometry(sphereSize, 12, 12)
-          
-          // 球体颜色和透明度
-          const sphereAlpha = isFuture ? 0.2 : 1.0
-          // 当前点用白色高亮
-          const sphereColor = isCurrent ? 0xffffff : baseColor
-          const sphereMat = new THREE.MeshBasicMaterial({
-            color: sphereColor,
-            transparent: true,
-            opacity: sphereAlpha
-          })
-          
-          const sphere = new THREE.Mesh(sphereGeom, sphereMat)
-          sphere.position.copy(p)
-          linesGroup.add(sphere)
-        })
       }
     })
     
+    scene.add(barGroup)
     scene.add(linesGroup)
+    return
+  }
+  
+  // 轨迹图渲染（默认）
+  const positions = []
+  const colors = []
+  const sizes = []
+  
+  // 清空并重建点数据映射
+  pointDataMap = []
+  
+  // 为每个货币对创建轨迹线
+  linesGroup = new THREE.Group()
+  const symbolColors = [0xff6b6b, 0xffd43b, 0x51cf66, 0x339af0, 0xcc5de8, 0x20c997]
+  
+  symbols.forEach((symbol, symbolIdx) => {
+    const linePoints = []
+    const lineColors = []
     
-    const geometry = new THREE.BufferGeometry()
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
-    geometry.setAttribute('size', new THREE.Float32BufferAttribute(sizes, 1))
-    
-    const material = new THREE.ShaderMaterial({
-      uniforms: {},
-      vertexShader: `
-        attribute float size;
-        varying vec3 vColor;
-        void main() {
-          vColor = color;
-          vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-          gl_PointSize = size * (300.0 / -mvPosition.z);
-          gl_Position = projectionMatrix * mvPosition;
+    dates.forEach((date, dateIdx) => {
+      if (rawData[symbolIdx] && rawData[symbolIdx][dateIdx]) {
+        const point = rawData[symbolIdx][dateIdx]
+        const changePct = point.change_pct || 0
+        
+        const x = normalizeX(dateIdx)
+        const y = normalizeY(point.value, symbolIdx)
+        const z = normalizeZ(symbolIdx)
+        
+        positions.push(x, y, z)
+        linePoints.push(new THREE.Vector3(x, y, z))
+        
+        // 存储点数据用于悬停显示
+        pointDataMap.push({
+          symbol: symbol.symbol,
+          name: symbol.name,
+          date: date,
+          value: point.value,
+          change: changePct
+        })
+        
+        const color = getColor(changePct)
+        
+        // 时间高亮
+        const timeDist = currentIdx - dateIdx
+        const isCurrent = dateIdx === currentIdx
+        const isFuture = dateIdx > currentIdx
+        const isRecent = timeDist > 0 && timeDist <= 2
+        
+        let alpha = 1, size = 8
+        if (isFuture) { alpha = 0.15; size = 4 }
+        else if (isCurrent) { alpha = 1; size = 16 }
+        else if (isRecent) { alpha = 0.7 - timeDist * 0.2; size = 12 - timeDist * 2 }
+        else { alpha = 0.6; size = 6 }
+        
+        colors.push(color.r * alpha, color.g * alpha, color.b * alpha)
+        sizes.push(size)
+        
+        // 线的颜色：已走过的亮，未来的暗
+        let lineAlpha = 0.2
+        if (!isFuture) {
+          lineAlpha = 1.0
         }
-      `,
-      fragmentShader: `
-        varying vec3 vColor;
-        void main() {
-          float r = distance(gl_PointCoord, vec2(0.5));
-          if (r > 0.5) discard;
-          float alpha = 1.0 - smoothstep(0.3, 0.5, r);
-          gl_FragColor = vec4(vColor, alpha);
-        }
-      `,
-      transparent: true,
-      vertexColors: true,
-      depthWrite: false
+        lineColors.push(color.r * lineAlpha, color.g * lineAlpha, color.b * lineAlpha)
+      }
     })
     
-    points = new THREE.Points(geometry, material)
-    scene.add(points)
-  }
+    // 创建该货币对的轨迹线
+    if (linePoints.length > 1) {
+      const linePositions = []
+      linePoints.forEach(p => linePositions.push(p.x, p.y, p.z))
+      
+      const lineGeom = new LineGeometry()
+      lineGeom.setPositions(linePositions)
+      lineGeom.setColors(lineColors)
+      
+      const lineMat = new LineMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        linewidth: 3,
+        transparent: true,
+        opacity: 1.0,
+        resolution: new THREE.Vector2(window.innerWidth, window.innerHeight)
+      })
+      
+      const line = new Line2(lineGeom, lineMat)
+      line.computeLineDistances()
+      linesGroup.add(line)
+      
+      // 在轨迹线上添加节点小球
+      const baseColor = symbolColors[symbolIdx % symbolColors.length]
+      linePoints.forEach((p, pIdx) => {
+        const isCurrent = pIdx === currentIdx
+        const isFuture = pIdx > currentIdx
+        
+        const sphereSize = isCurrent ? 2.5 : (isFuture ? 1 : 1.5)
+        const sphereGeom = new THREE.SphereGeometry(sphereSize, 12, 12)
+        
+        const sphereAlpha = isFuture ? 0.2 : 1.0
+        const sphereColor = isCurrent ? 0xffffff : baseColor
+        const sphereMat = new THREE.MeshBasicMaterial({
+          color: sphereColor,
+          transparent: true,
+          opacity: sphereAlpha
+        })
+        
+        const sphere = new THREE.Mesh(sphereGeom, sphereMat)
+        sphere.position.copy(p)
+        linesGroup.add(sphere)
+      })
+    }
+  })
+  
+  scene.add(linesGroup)
+  
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+  geometry.setAttribute('size', new THREE.Float32BufferAttribute(sizes, 1))
+  
+  const material = new THREE.ShaderMaterial({
+    uniforms: {},
+    vertexShader: `
+      attribute float size;
+      varying vec3 vColor;
+      void main() {
+        vColor = color;
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = size * (300.0 / -mvPosition.z);
+        gl_Position = projectionMatrix * mvPosition;
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vColor;
+      void main() {
+        float r = distance(gl_PointCoord, vec2(0.5));
+        if (r > 0.5) discard;
+        float alpha = 1.0 - smoothstep(0.3, 0.5, r);
+        gl_FragColor = vec4(vColor, alpha);
+      }
+    `,
+    transparent: true,
+    vertexColors: true,
+    depthWrite: false
+  })
+  
+  points = new THREE.Points(geometry, material)
+  scene.add(points)
 }
 
 // 时间轴控制 - 播放和旋转完全独立（同一动画循环）
@@ -1326,13 +1305,6 @@ watch(() => uiControls.value.showGrid, () => {
   createGrid()
 })
 
-watch(() => uiControls.value.chartType, () => {
-  renderChart()
-})
-
-watch(() => uiControls.value.colorScheme, () => {
-  renderChart()
-})
 
 // 监听时间跨度变化，重新加载数据并清空AI对话
 watch(() => uiControls.value.days, async () => {
@@ -1348,6 +1320,10 @@ watch(() => uiControls.value.days, async () => {
 watch(() => selectedSymbols.value, () => {
   renderChart()
 }, { deep: true })
+
+watch(() => uiControls.value.chartType, () => {
+  renderChart()
+})
 
 // 窗口大小调整
 const handleResize = () => {
@@ -1408,10 +1384,6 @@ onUnmounted(() => {
           <p class="page-subtitle">3D交互式数据可视化系统</p>
         </div>
         <div class="header-actions">
-          <el-button @click="export3DView" :disabled="loading">
-            <el-icon><Camera /></el-icon>
-            导出视图
-          </el-button>
           <el-button @click="exportCurrentData" :disabled="loading">
             <el-icon><Download /></el-icon>
             导出数据
@@ -1473,37 +1445,9 @@ onUnmounted(() => {
         <div class="panel-section">
           <h3 class="section-title">图表类型</h3>
           <el-radio-group v-model="uiControls.chartType" size="large">
-            <el-radio label="scatter3D">散点图</el-radio>
-            <el-radio label="bar3D">柱状图</el-radio>
-            <el-radio label="surface">曲面图</el-radio>
+            <el-radio label="trajectory">轨迹图</el-radio>
+            <el-radio label="barTrajectory">柱状轨迹图</el-radio>
           </el-radio-group>
-        </div>
-
-        <el-divider />
-
-        <div class="panel-section">
-          <h3 class="section-title">配色方案</h3>
-          <el-radio-group v-model="uiControls.colorScheme" size="large">
-            <el-radio label="gradient">涨跌渐变</el-radio>
-            <el-radio label="heatmap">热力图</el-radio>
-          </el-radio-group>
-        </div>
-
-        <el-divider />
-
-        <div class="panel-section">
-          <h3 class="section-title">视图控制</h3>
-          <el-form label-position="top" size="large">
-            <el-form-item label="视角角度">
-              <el-slider v-model="uiControls.viewAngle" :min="0" :max="90" />
-            </el-form-item>
-            <el-form-item>
-              <el-switch v-model="uiControls.autoRotate" active-text="自动旋转" />
-            </el-form-item>
-            <el-form-item>
-              <el-switch v-model="uiControls.showGrid" active-text="显示网格" />
-            </el-form-item>
-          </el-form>
         </div>
 
         <el-divider />
@@ -1920,11 +1864,11 @@ onUnmounted(() => {
 }
 
 .stat-value.positive {
-  color: #22c55e;
+  color: #ef4444;  /* 红涨 */
 }
 
 .stat-value.negative {
-  color: #ef4444;
+  color: #22c55e;  /* 绿跌 */
 }
 
 .filter-actions {
@@ -2373,10 +2317,10 @@ onUnmounted(() => {
 }
 
 .tooltip-line.positive {
-  color: #22c55e;
+  color: #ef4444;  /* 红涨 */
 }
 
 .tooltip-line.negative {
-  color: #ef4444;
+  color: #22c55e;  /* 绿跌 */
 }
 </style>

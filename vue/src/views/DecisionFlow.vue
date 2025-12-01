@@ -413,27 +413,27 @@ const startParticleAnimation = (flowData) => {
     const upY = height * 0.25
     const downY = height * 0.75
 
-    // 上涨区域
+    // 上涨区域（红色）
     const upGradient = ctx.createRadialGradient(width - 40, upY, 0, width - 40, upY, 60)
-    upGradient.addColorStop(0, 'rgba(34, 197, 94, 0.4)')
-    upGradient.addColorStop(1, 'rgba(34, 197, 94, 0)')
+    upGradient.addColorStop(0, 'rgba(239, 68, 68, 0.4)')
+    upGradient.addColorStop(1, 'rgba(239, 68, 68, 0)')
     ctx.fillStyle = upGradient
     ctx.beginPath()
     ctx.arc(width - 40, upY, 60, 0, Math.PI * 2)
     ctx.fill()
-    ctx.fillStyle = '#22c55e'
+    ctx.fillStyle = '#ef4444'
     ctx.font = 'bold 14px sans-serif'
     ctx.fillText('看涨', width - 40, upY + 5)
 
-    // 下跌区域
+    // 下跌区域（绿色）
     const downGradient = ctx.createRadialGradient(width - 40, downY, 0, width - 40, downY, 60)
-    downGradient.addColorStop(0, 'rgba(239, 68, 68, 0.4)')
-    downGradient.addColorStop(1, 'rgba(239, 68, 68, 0)')
+    downGradient.addColorStop(0, 'rgba(34, 197, 94, 0.4)')
+    downGradient.addColorStop(1, 'rgba(34, 197, 94, 0)')
     ctx.fillStyle = downGradient
     ctx.beginPath()
     ctx.arc(width - 40, downY, 60, 0, Math.PI * 2)
     ctx.fill()
-    ctx.fillStyle = '#ef4444'
+    ctx.fillStyle = '#22c55e'
     ctx.fillText('看跌', width - 40, downY + 5)
 
     // 更新和绘制粒子
@@ -880,15 +880,15 @@ onBeforeUnmount(() => {
 }
 
 .prediction-badge.up {
-  background: rgba(34, 197, 94, 0.2);
-  border: 1px solid #22c55e;
-  color: #22c55e;
+  background: rgba(239, 68, 68, 0.2);
+  border: 1px solid #ef4444;
+  color: #ef4444;  /* 红涨 */
 }
 
 .prediction-badge.down {
-  background: rgba(239, 68, 68, 0.2);
-  border: 1px solid #ef4444;
-  color: #ef4444;
+  background: rgba(34, 197, 94, 0.2);
+  border: 1px solid #22c55e;
+  color: #22c55e;  /* 绿跌 */
 }
 
 .prediction-badge .direction {
