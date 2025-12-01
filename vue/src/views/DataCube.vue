@@ -52,6 +52,7 @@ const uiControls = ref({
   days: 30,
   playSpeed: 1000,  // 1秒更新一次，每次都渲染，保证流畅
   showGrid: true,
+  autoRotate: false,  // 自动旋转（默认关闭）
   chartType: 'trajectory'  // trajectory: 轨迹图, barTrajectory: 柱状轨迹图
 })
 
@@ -59,8 +60,8 @@ const uiControls = ref({
 const selectedSymbols = ref([])
 const allSymbols = computed(() => cubeData.value.symbols.map(s => s.symbol))
 
-// 轨迹线颜色（与图例匹配）
-const legendColors = ['#ff6b6b', '#ffd43b', '#51cf66', '#339af0', '#cc5de8', '#20c997']
+// 轨迹线颜色（与图例匹配）- 6种易区分的颜色
+const legendColors = ['#ef4444', '#f59e0b', '#22c55e', '#3b82f6', '#a855f7', '#06b6d4']
 
 // AI助手
 const aiInsights = ref([])
@@ -416,7 +417,7 @@ const initThreeJS = () => {
   orbitControls.enableDamping = true
   orbitControls.dampingFactor = 0.05
   orbitControls.autoRotate = uiControls.value.autoRotate
-  orbitControls.autoRotateSpeed = 0.8  // 慢速旋转
+  orbitControls.autoRotateSpeed = 0.3  // 慢速旋转
   
   // 添加网格
   createGrid()
@@ -941,7 +942,7 @@ const renderChart = () => {
     
     symbols.forEach((symbol, symbolIdx) => {
       const linePoints = []
-      const lineColors = []
+      const lineValues = []  // 存储价格用于计算线段颜色
       
       dates.forEach((date, dateIdx) => {
         if (rawData[symbolIdx] && rawData[symbolIdx][dateIdx]) {
@@ -956,8 +957,8 @@ const renderChart = () => {
           const isCurrent = dateIdx === currentIdx
           const isFuture = dateIdx > currentIdx
           
-          // 透明度：未来暗，过去亮
-          let opacity = isFuture ? 0.2 : (isCurrent ? 1 : 0.85)
+          // 透明度：未来暗，过去稍亮
+          let opacity = isFuture ? 0.15 : (isCurrent ? 0.9 : 0.5)
           
           // 柱子：货币对颜色
           const barWidth = Math.min(xScale * 0.5, zScale * 0.5, 6)
@@ -995,35 +996,41 @@ const renderChart = () => {
           // 轨迹线点
           const topY = height - 40
           linePoints.push(new THREE.Vector3(x, topY, z))
-          
-          // 线颜色：涨跌色
-          const lineColor = getColor(changePct)
-          const lineAlpha = isFuture ? 0.2 : 1.0
-          lineColors.push(lineColor.r * lineAlpha, lineColor.g * lineAlpha, lineColor.b * lineAlpha)
+          lineValues.push({ value: point.value, dateIdx })
         }
       })
       
-      // 创建连接柱顶的轨迹线
+      // 为每段线单独创建，根据价格变化决定颜色
       if (linePoints.length > 1) {
-        const linePositions = []
-        linePoints.forEach(p => linePositions.push(p.x, p.y, p.z))
-        
-        const lineGeom = new LineGeometry()
-        lineGeom.setPositions(linePositions)
-        lineGeom.setColors(lineColors)
-        
-        const lineMat = new LineMaterial({
-          color: 0xffffff,
-          vertexColors: true,
-          linewidth: 3,
-          transparent: true,
-          opacity: 1.0,
-          resolution: new THREE.Vector2(window.innerWidth, window.innerHeight)
-        })
-        
-        const line = new Line2(lineGeom, lineMat)
-        line.computeLineDistances()
-        linesGroup.add(line)
+        for (let i = 0; i < linePoints.length - 1; i++) {
+          const p1 = linePoints[i]
+          const p2 = linePoints[i + 1]
+          const v1 = lineValues[i]
+          const v2 = lineValues[i + 1]
+          
+          // 根据价格变化决定线段颜色：涨红跌绿
+          const isUp = v2.value > v1.value
+          const segmentColor = isUp ? 0xef4444 : 0x22c55e
+          
+          // 时间透明度
+          const isFuture = v2.dateIdx > currentIdx
+          const lineAlpha = isFuture ? 0.2 : 1.0
+          
+          const lineGeom = new LineGeometry()
+          lineGeom.setPositions([p1.x, p1.y, p1.z, p2.x, p2.y, p2.z])
+          
+          const lineMat = new LineMaterial({
+            color: segmentColor,
+            linewidth: 3,
+            transparent: true,
+            opacity: lineAlpha,
+            resolution: new THREE.Vector2(window.innerWidth, window.innerHeight)
+          })
+          
+          const line = new Line2(lineGeom, lineMat)
+          line.computeLineDistances()
+          linesGroup.add(line)
+        }
       }
     })
     
@@ -1042,11 +1049,11 @@ const renderChart = () => {
   
   // 为每个货币对创建轨迹线
   linesGroup = new THREE.Group()
-  const symbolColors = [0xff6b6b, 0xffd43b, 0x51cf66, 0x339af0, 0xcc5de8, 0x20c997]
+  const symbolColors = [0xef4444, 0xf59e0b, 0x22c55e, 0x3b82f6, 0xa855f7, 0x06b6d4]
   
   symbols.forEach((symbol, symbolIdx) => {
     const linePoints = []
-    const lineColors = []
+    const lineValues = []  // 存储每个点的价格用于计算线段颜色
     
     dates.forEach((date, dateIdx) => {
       if (rawData[symbolIdx] && rawData[symbolIdx][dateIdx]) {
@@ -1059,6 +1066,7 @@ const renderChart = () => {
         
         positions.push(x, y, z)
         linePoints.push(new THREE.Vector3(x, y, z))
+        lineValues.push({ value: point.value, dateIdx })
         
         // 存储点数据用于悬停显示
         pointDataMap.push({
@@ -1085,43 +1093,46 @@ const renderChart = () => {
         
         colors.push(color.r * alpha, color.g * alpha, color.b * alpha)
         sizes.push(size)
-        
-        // 线的颜色：已走过的亮，未来的暗
-        let lineAlpha = 0.2
-        if (!isFuture) {
-          lineAlpha = 1.0
-        }
-        lineColors.push(color.r * lineAlpha, color.g * lineAlpha, color.b * lineAlpha)
       }
     })
     
-    // 创建该货币对的轨迹线
+    // 为每段线单独创建，根据价格变化决定颜色
     if (linePoints.length > 1) {
-      const linePositions = []
-      linePoints.forEach(p => linePositions.push(p.x, p.y, p.z))
-      
-      const lineGeom = new LineGeometry()
-      lineGeom.setPositions(linePositions)
-      lineGeom.setColors(lineColors)
-      
-      const lineMat = new LineMaterial({
-        color: 0xffffff,
-        vertexColors: true,
-        linewidth: 3,
-        transparent: true,
-        opacity: 1.0,
-        resolution: new THREE.Vector2(window.innerWidth, window.innerHeight)
-      })
-      
-      const line = new Line2(lineGeom, lineMat)
-      line.computeLineDistances()
-      linesGroup.add(line)
+      for (let i = 0; i < linePoints.length - 1; i++) {
+        const p1 = linePoints[i]
+        const p2 = linePoints[i + 1]
+        const v1 = lineValues[i]
+        const v2 = lineValues[i + 1]
+        
+        // 根据价格变化决定线段颜色：涨红跌绿
+        const isUp = v2.value > v1.value
+        const segmentColor = isUp ? 0xef4444 : 0x22c55e  // 红涨绿跌
+        
+        // 时间透明度
+        const isFuture = v2.dateIdx > currentIdx
+        const lineAlpha = isFuture ? 0.2 : 1.0
+        
+        const lineGeom = new LineGeometry()
+        lineGeom.setPositions([p1.x, p1.y, p1.z, p2.x, p2.y, p2.z])
+        
+        const lineMat = new LineMaterial({
+          color: segmentColor,
+          linewidth: 3,
+          transparent: true,
+          opacity: lineAlpha,
+          resolution: new THREE.Vector2(window.innerWidth, window.innerHeight)
+        })
+        
+        const line = new Line2(lineGeom, lineMat)
+        line.computeLineDistances()
+        linesGroup.add(line)
+      }
       
       // 在轨迹线上添加节点小球
       const baseColor = symbolColors[symbolIdx % symbolColors.length]
       linePoints.forEach((p, pIdx) => {
-        const isCurrent = pIdx === currentIdx
-        const isFuture = pIdx > currentIdx
+        const isCurrent = lineValues[pIdx]?.dateIdx === currentIdx
+        const isFuture = lineValues[pIdx]?.dateIdx > currentIdx
         
         const sphereSize = isCurrent ? 2.5 : (isFuture ? 1 : 1.5)
         const sphereGeom = new THREE.SphereGeometry(sphereSize, 12, 12)
@@ -1457,6 +1468,9 @@ onUnmounted(() => {
           <el-form label-position="top" size="large">
             <el-form-item label="播放速度（ms）">
               <el-input-number v-model="uiControls.playSpeed" :min="500" :max="3000" :step="100" />
+            </el-form-item>
+            <el-form-item>
+              <el-switch v-model="uiControls.autoRotate" active-text="自动旋转" />
             </el-form-item>
           </el-form>
           <div class="timeline-controls">
