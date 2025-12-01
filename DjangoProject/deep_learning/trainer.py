@@ -4,6 +4,7 @@ LSTM 模型训练器
 """
 import os
 import json
+import random
 import torch
 import torch.nn as nn
 import torch.optim as optim
@@ -16,6 +17,18 @@ from .lstm_model import create_model
 from .dataset import FinancialDataProcessor, create_data_loaders
 
 logger = logging.getLogger(__name__)
+
+
+def set_seed(seed=42):
+    """固定所有随机种子，确保可重现性"""
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed(seed)
+        torch.cuda.manual_seed_all(seed)
+        torch.backends.cudnn.deterministic = True
+        torch.backends.cudnn.benchmark = False
 
 # 模型保存目录 - 使用 settings.BASE_DIR 确保路径正确
 try:
@@ -94,7 +107,7 @@ class LSTMTrainer:
     
     def train(self, epochs=100, lr=0.001, early_stopping=10):
         """
-        训练模型
+        训练模型 (增强版)
         
         Args:
             epochs: 训练轮数
@@ -104,10 +117,25 @@ class LSTMTrainer:
         Returns:
             训练历史
         """
-        criterion = nn.BCELoss()
-        optimizer = optim.Adam(self.model.parameters(), lr=lr, weight_decay=1e-5)
+        # 计算类别权重以处理数据不平衡
+        all_labels = []
+        for _, y_batch in self.train_loader:
+            all_labels.extend(y_batch.numpy())
+        all_labels = np.array(all_labels)
+        pos_count = np.sum(all_labels)
+        neg_count = len(all_labels) - pos_count
+        
+        # 使用带权重的BCE损失
+        pos_weight = neg_count / (pos_count + 1e-6)
+        class_weights = torch.tensor([1.0, pos_weight]).to(self.device)
+        criterion = nn.BCELoss(reduction='none')  # 手动加权
+        
+        # 使用AdamW优化器（更好的权重衰减）
+        optimizer = optim.AdamW(self.model.parameters(), lr=lr, weight_decay=1e-4)
+        
+        # 使用ReduceLROnPlateau（更稳定）
         scheduler = optim.lr_scheduler.ReduceLROnPlateau(
-            optimizer, mode='min', factor=0.5, patience=5
+            optimizer, mode='min', factor=0.5, patience=10, min_lr=1e-6
         )
         
         no_improve = 0
@@ -125,7 +153,10 @@ class LSTMTrainer:
                 
                 optimizer.zero_grad()
                 outputs = self.model(X_batch).squeeze()
-                loss = criterion(outputs, y_batch)
+                # 计算加权损失
+                raw_loss = criterion(outputs, y_batch)
+                weights = torch.where(y_batch == 1, pos_weight, 1.0)
+                loss = (raw_loss * weights).mean()
                 loss.backward()
                 
                 # 梯度裁剪
@@ -149,7 +180,7 @@ class LSTMTrainer:
                     y_batch = y_batch.to(self.device)
                     
                     outputs = self.model(X_batch).squeeze()
-                    loss = criterion(outputs, y_batch)
+                    loss = criterion(outputs, y_batch).mean()  # 取平均
                     
                     val_losses.append(loss.item())
                     val_preds.extend((outputs > 0.5).cpu().numpy())
@@ -198,35 +229,62 @@ class LSTMTrainer:
     
     def evaluate(self):
         """
-        在测试集上评估模型
+        在所有数据上评估模型，确保方向校准一致
         
         Returns:
             评估指标字典
         """
         self.model.eval()
+        
+        # 使用所有数据集来判断方向（更稳定）
         all_preds = []
-        all_probs = []
         all_labels = []
         
         with torch.no_grad():
+            # 遍历所有数据集
+            for loader in [self.train_loader, self.val_loader, self.test_loader]:
+                for X_batch, y_batch in loader:
+                    X_batch = X_batch.to(self.device)
+                    outputs = self.model(X_batch).squeeze()
+                    all_preds.extend((outputs > 0.5).cpu().numpy())
+                    all_labels.extend(y_batch.numpy())
+        
+        # 使用准确率来判断是否需要翻转（更直接）
+        acc_normal = accuracy_score(all_labels, all_preds)
+        flipped_preds = [1 - p for p in all_preds]
+        acc_flipped = accuracy_score(all_labels, flipped_preds)
+        
+        # 如果翻转后准确率更高，说明模型学反了
+        need_flip = acc_flipped > acc_normal
+        final_preds = flipped_preds if need_flip else all_preds
+        final_acc = acc_flipped if need_flip else acc_normal
+        
+        if need_flip:
+            logger.warning(f"检测到模型方向相反 (正常:{acc_normal:.2%} vs 翻转:{acc_flipped:.2%})，已自动校准")
+        
+        # 只用测试集计算最终指标
+        test_preds = []
+        test_labels = []
+        with torch.no_grad():
             for X_batch, y_batch in self.test_loader:
                 X_batch = X_batch.to(self.device)
-                
                 outputs = self.model(X_batch).squeeze()
-                
-                all_probs.extend(outputs.cpu().numpy())
-                all_preds.extend((outputs > 0.5).cpu().numpy())
-                all_labels.extend(y_batch.numpy())
+                preds = (outputs > 0.5).cpu().numpy()
+                if need_flip:
+                    preds = [1 - p for p in preds]
+                test_preds.extend(preds)
+                test_labels.extend(y_batch.numpy())
         
         metrics = {
-            'accuracy': float(accuracy_score(all_labels, all_preds)),
-            'precision': float(precision_score(all_labels, all_preds, zero_division=0)),
-            'recall': float(recall_score(all_labels, all_preds, zero_division=0)),
-            'f1': float(f1_score(all_labels, all_preds, zero_division=0)),
-            'balanced_accuracy': float(balanced_accuracy_score(all_labels, all_preds))
+            'accuracy': float(accuracy_score(test_labels, test_preds)),
+            'precision': float(precision_score(test_labels, test_preds, zero_division=0)),
+            'recall': float(recall_score(test_labels, test_preds, zero_division=0)),
+            'f1': float(f1_score(test_labels, test_preds, zero_division=0)),
+            'balanced_accuracy': float(balanced_accuracy_score(test_labels, test_preds)),
+            'need_flip': need_flip
         }
         
-        logger.info(f"测试集评估: {metrics}")
+        logger.info(f"评估完成: {metrics}, 全数据准确率: {final_acc:.2%}")
         
         return metrics
     

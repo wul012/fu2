@@ -15,23 +15,22 @@ const selectedModel = ref(null)
 const explainResult = ref(null)
 const trainingHistory = ref(null)  // 保存训练历史用于显示曲线
 
-// 训练配置
+// 训练配置 - 优化后的稳定配置
 const trainForm = reactive({
-  symbols: ['USDCNY=X', 'DX-Y.NYB'],
+  symbols: ['USDCNY=X', 'DX-Y.NYB', 'GC=F'],
   target_symbol: 'USDCNY=X',
   config: {
-    start_date: '2023-01-01',
-    seq_len: 20,
-    hidden_size: 64,
-    num_layers: 2,
-    dropout: 0.2,
-    epochs: 100,
+    seq_len: 10,       // 短序列减少过拟合
+    hidden_size: 32,   // 小模型更稳定
+    num_layers: 1,     // 单层足够
+    dropout: 0.3,
+    epochs: 200,
     learning_rate: 0.001,
     batch_size: 32,
-    horizon: 5,
-    label_threshold: 0.001,
-    model_type: 'lstm',  // lstm 或 attention_lstm
-    use_technical_indicators: true  // 是否使用技术指标
+    horizon: 5,        // 预测5天后更稳定
+    label_threshold: 0.005,  // 只预测0.5%以上的波动
+    model_type: 'lstm',  // 简单LSTM更稳定
+    use_technical_indicators: true
   }
 })
 
@@ -77,72 +76,150 @@ const handleTrain = async () => {
   training.value = true
   
   try {
+    // 确保配置值有效
+    const config = {
+      ...trainForm.config,
+      start_date: trainForm.config.start_date || '2022-01-01'
+    }
+    
     const res = await axios.post(`${API_BASE}/train/`, {
       symbols: trainForm.symbols,
       target_symbol: trainForm.target_symbol,
-      config: trainForm.config
+      config: config
     })
 
     ElMessage.success('LSTM 模型训练完成！')
     
-    // 显示训练结果
+    // 显示训练结果（单独try-catch，不影响训练成功消息）
     if (res.data.history) {
       trainingHistory.value = res.data.history
-      // 等待 DOM 更新后再渲染图表
-      await nextTick()
-      renderLossChart(res.data.history)
+      try {
+        await nextTick()
+        renderLossChart(res.data.history)
+      } catch (chartError) {
+        console.warn('渲染训练曲线失败:', chartError)
+      }
     }
     
-    // 刷新模型列表
-    await loadModels()
+    // 刷新模型列表（单独try-catch，不影响训练成功消息）
+    try {
+      await loadModels()
+    } catch (loadError) {
+      console.error('加载模型列表失败:', loadError)
+    }
     
   } catch (error) {
     console.error('训练失败:', error)
-    ElMessage.error(error.response?.data?.error || '训练失败')
+    ElMessage.error(error.response?.data?.error || '训练失败: ' + error.message)
   } finally {
     training.value = false
   }
 }
 
 // 选择模型进行预测
+let currentPredictController = null  // 用于取消请求
+let lastSelectedModelName = null  // 防止重复点击
+
 const selectModel = async (model) => {
+  // 验证模型对象
+  if (!model || !model.path) {
+    console.warn('无效的模型对象')
+    return
+  }
+  
+  // 防止重复点击同一模型（正在加载中）
+  if (predicting.value && lastSelectedModelName === model.name) {
+    return
+  }
+  
+  // 取消之前的预测请求
+  if (currentPredictController) {
+    currentPredictController.abort()
+    currentPredictController = null
+  }
+  
+  currentPredictController = new AbortController()
+  lastSelectedModelName = model.name
   selectedModel.value = model
   predicting.value = true
   
   try {
     const res = await axios.post(`${API_BASE}/explain/`, {
       model_path: model.path
+    }, {
+      signal: currentPredictController.signal,
+      timeout: 30000  // 30秒超时
     })
+    
+    // 验证响应数据
+    if (!res.data || !res.data.prediction) {
+      throw new Error('响应数据格式错误')
+    }
     
     explainResult.value = res.data
     
     // 加载训练历史并渲染曲线
     if (res.data.history && res.data.history.train_loss) {
       trainingHistory.value = res.data.history
-      await nextTick()
-      renderLossChart(res.data.history)
+      try {
+        await nextTick()
+        renderLossChart(res.data.history)
+      } catch (chartError) {
+        console.warn('渲染曲线失败:', chartError)
+      }
     }
     
-    // 渲染可视化
+    // 渲染可视化（各自独立try-catch，一个失败不影响其他）
     await nextTick()
-    renderNetworkChart(res.data.network_structure)
-    renderImportanceChart(res.data.feature_importance)
-    startParticleAnimation(res.data.particle_flow)
+    try {
+      renderNetworkChart(res.data.network_structure)
+    } catch (e) { console.warn('渲染网络图失败:', e) }
+    
+    try {
+      renderImportanceChart(res.data.feature_importance)
+    } catch (e) { console.warn('渲染重要性图失败:', e) }
+    
+    try {
+      startParticleAnimation(res.data.particle_flow)
+    } catch (e) { console.warn('启动粒子动画失败:', e) }
     
   } catch (error) {
+    // 忽略被取消的请求和网络中断
+    if (error.name === 'CanceledError' || 
+        error.code === 'ERR_CANCELED' || 
+        error.code === 'ECONNABORTED') {
+      return
+    }
     console.error('预测失败:', error)
-    ElMessage.error(error.response?.data?.error || '预测失败')
+    // 只有真正的错误才显示消息
+    if (selectedModel.value?.name === model.name) {
+      ElMessage.error(error.response?.data?.error || '预测失败: ' + (error.message || '未知错误'))
+    }
   } finally {
     predicting.value = false
+    currentPredictController = null
   }
 }
 
 // 渲染损失曲线
 const renderLossChart = (history) => {
-  if (!lossChartRef.value) return
+  if (!lossChartRef.value) {
+    // DOM还未准备好，延迟重试
+    setTimeout(() => renderLossChart(history), 100)
+    return
+  }
   
-  if (!lossChart) {
-    lossChart = echarts.init(lossChartRef.value)
+  try {
+    if (!lossChart) {
+      lossChart = echarts.init(lossChartRef.value)
+    }
+  } catch (e) {
+    console.warn('图表初始化失败，稍后重试:', e)
+    setTimeout(() => {
+      lossChart = null
+      renderLossChart(history)
+    }, 200)
+    return
   }
 
   const option = {
@@ -204,10 +281,18 @@ const renderLossChart = (history) => {
 
 // 渲染网络结构图
 const renderNetworkChart = (structure) => {
-  if (!networkChartRef.value || !structure) return
+  if (!networkChartRef.value || !structure) {
+    if (structure) setTimeout(() => renderNetworkChart(structure), 100)
+    return
+  }
 
-  if (!networkChart) {
-    networkChart = echarts.init(networkChartRef.value)
+  try {
+    if (!networkChart) {
+      networkChart = echarts.init(networkChartRef.value)
+    }
+  } catch (e) {
+    console.warn('网络图初始化失败:', e)
+    return
   }
 
   const nodes = []
@@ -306,10 +391,18 @@ const renderNetworkChart = (structure) => {
 
 // 渲染特征重要性图
 const renderImportanceChart = (importance) => {
-  if (!importanceChartRef.value || !importance) return
+  if (!importanceChartRef.value || !importance) {
+    if (importance) setTimeout(() => renderImportanceChart(importance), 100)
+    return
+  }
 
-  if (!importanceChart) {
-    importanceChart = echarts.init(importanceChartRef.value)
+  try {
+    if (!importanceChart) {
+      importanceChart = echarts.init(importanceChartRef.value)
+    }
+  } catch (e) {
+    console.warn('重要性图初始化失败:', e)
+    return
   }
 
   const entries = Object.entries(importance).slice(0, 10)
@@ -501,19 +594,78 @@ const startParticleAnimation = (flowData) => {
   animate()
 }
 
+// 清理图表和动画（仅清理模型相关的可视化，保留训练曲线）
+const cleanupVisualizations = () => {
+  // 停止粒子动画
+  if (animationId) {
+    cancelAnimationFrame(animationId)
+    animationId = null
+  }
+  particles = []
+  
+  // 清空canvas
+  if (particleCanvasRef.value) {
+    const ctx = particleCanvasRef.value.getContext('2d')
+    if (ctx) {
+      ctx.clearRect(0, 0, particleCanvasRef.value.width, particleCanvasRef.value.height)
+    }
+  }
+  
+  // 只清理模型相关的图表（网络结构、特征重要性），保留训练曲线
+  try {
+    // 不清理lossChart - 训练曲线应该保留
+    if (networkChart) networkChart.clear()
+    if (importanceChart) importanceChart.clear()
+  } catch (e) {
+    console.warn('清理图表时出错:', e)
+  }
+}
+
 // 删除模型
 const handleDelete = async (model) => {
-  try {
-    await axios.delete(`${API_BASE}/models/${model.name}/delete/`)
-    ElMessage.success('模型已删除')
-    await loadModels()
-    if (selectedModel.value?.name === model.name) {
-      selectedModel.value = null
-      explainResult.value = null
-    }
-  } catch (error) {
-    ElMessage.error('删除失败')
+  if (!model || !model.name) return
+  
+  const isCurrentModel = selectedModel.value?.name === model.name
+  const modelName = model.name
+  
+  // 取消预测请求
+  if (currentPredictController) {
+    currentPredictController.abort()
+    currentPredictController = null
   }
+  
+  // 先清理可视化和状态（同步操作）
+  cleanupVisualizations()
+  
+  if (isCurrentModel) {
+    selectedModel.value = null
+    explainResult.value = null
+    trainingHistory.value = null
+    predicting.value = false
+    lastSelectedModelName = null
+  }
+  
+  // 使用setTimeout确保DOM更新完成后再修改模型列表
+  setTimeout(async () => {
+    // 从本地列表中移除
+    const modelIndex = models.value.findIndex(m => m.name === modelName)
+    if (modelIndex !== -1) {
+      models.value.splice(modelIndex, 1)
+    }
+    
+    try {
+      await axios.delete(`${API_BASE}/models/${modelName}/delete/`, {
+        timeout: 10000
+      })
+      ElMessage.success('模型已删除')
+    } catch (error) {
+      if (error.code !== 'ERR_CANCELED') {
+        ElMessage.error('删除失败')
+      }
+      // 出错时重新加载列表
+      await loadModels()
+    }
+  }, 50)
 }
 
 // 格式化日期

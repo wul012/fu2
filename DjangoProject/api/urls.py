@@ -21,6 +21,8 @@ from .views import (
     get_3d_cube_data,
     ai_analyze,
     ai_chat,
+    run_backtest_api,
+    run_monte_carlo_api,
 )
 from .ml_views import (
     train_ml_model,
@@ -77,6 +79,10 @@ urlpatterns = [
     path('ml/model-info/', model_info, name='ml-model-info'),
     path('ml/feature-importance/', feature_importance, name='ml-feature-importance'),
     path('ml/delete-model/', delete_model, name='ml-delete-model'),
+    
+    # 回测与模拟API
+    path('backtest/', run_backtest_api, name='run-backtest'),
+    path('monte-carlo/', run_monte_carlo_api, name='monte-carlo'),
     
     # DRF 路由
     path('', include(router.urls)),

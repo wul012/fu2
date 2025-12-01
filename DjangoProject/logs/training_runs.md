@@ -264,3 +264,144 @@
 - samples: train 221, val 48, test 48
 - metrics: Acc 0.9167, Rec 0.8333, F1 0.9091, BalAcc 0.9167
 
+## 2025-12-01 12:10:39
+- task: classification
+- model: direction_logreg_calibrated
+- target: USDCNY=X
+- horizon: 1
+- label_threshold: 0.0015
+- C: 0.1
+- decision_threshold: 0.49
+- features: 20
+- samples: train 88, val 19, test 19
+- metrics: Acc 0.6316, Rec 0.8333, F1 0.5882, BalAcc 0.6859
+
+## 2025-12-01 12:16:10
+- task: regression
+- model: ridge
+- target: USDCNY=X
+- horizon: 1
+- features: 48
+- samples: train 382, test 96
+- metrics: R2 0.8396667573927299, RMSE 0.012191897301548127, MAE 0.008764030146099952
+
+## 2025-12-01 12:22:28
+- task: classification
+- model: direction_logreg_calibrated
+- target: USDCNY=X
+- horizon: 1
+- label_threshold: 0.0015
+- C: 0.1
+- decision_threshold: 0.45
+- features: 10
+- samples: train 88, val 19, test 19
+- metrics: Acc 0.3684, Rec 1.0000, F1 0.5000, BalAcc 0.5385
+
+## 2025-12-01 12:24:44
+- task: regression
+- model: elasticnet
+- target: USDCNY=X
+- horizon: 1
+- features: 48
+- samples: train 382, test 96
+- metrics: R2 0.8522764894278183, RMSE 0.011702652728810143, MAE 0.007764234514426298
+
+## 2025-12-01 12:58:30
+- task: classification
+- model: direction_logreg_calibrated
+- target: USDCNY=X
+- horizon: 1
+- label_threshold: 0.0015
+- C: 0.1
+- decision_threshold: 0.45
+- features: 10
+- samples: train 88, val 19, test 19
+- metrics: Acc 0.3684, Rec 1.0000, F1 0.5000, BalAcc 0.5385
+
+## 2025-12-01 13:00:35
+- task: regression
+- model: xgboost
+- target: USDCNY=X
+- horizon: 1
+- features: 48
+- samples: train 382, test 96
+- metrics: R2 0.7747410098603357, RMSE 0.01445108894812722, MAE 0.011037075432141635
+
+## 2025-12-01 13:02:00
+- task: regression
+- model: rf
+- target: USDCNY=X
+- horizon: 1
+- features: 48
+- samples: train 382, test 96
+- metrics: R2 0.4196613066338807, RMSE 0.02319531482970383, MAE 0.0185641305352341
+
+## 2025-12-01 13:04:07
+- task: classification
+- model: direction_logreg_calibrated
+- target: GC=F
+- horizon: 1
+- label_threshold: 0.0015
+- C: 0.5
+- decision_threshold: 0.61
+- features: 15
+- samples: train 283, val 61, test 61
+- metrics: Acc 0.6230, Rec 0.8000, F1 0.7356, BalAcc 0.5429
+
+## 2025-12-01 13:08:33
+- task: classification
+- model: direction_logreg_calibrated
+- target: USDCNY=X
+- horizon: 1
+- label_threshold: 0.0015
+- C: 1.0
+- decision_threshold: 0.47
+- features: 10
+- samples: train 97, val 21, test 21
+- metrics: Acc 0.5238, Rec 0.8571, F1 0.5455, BalAcc 0.6071
+
+## 2025-12-01 13:09:06
+- task: classification
+- model: direction_logreg_calibrated
+- target: USDCNY=X
+- horizon: 1
+- label_threshold: 0.0015
+- C: 0.1
+- decision_threshold: 0.63
+- features: 10
+- samples: train 302, val 65, test 65
+- metrics: Acc 0.5846, Rec 0.4138, F1 0.4706, BalAcc 0.5680
+
+## 2025-12-01 13:09:38
+- task: classification
+- model: direction_logreg_calibrated
+- target: USDCNY=X
+- horizon: 1
+- label_threshold: 0.0015
+- C: 0.1
+- decision_threshold: 0.45
+- features: 10
+- samples: train 88, val 19, test 19
+- metrics: Acc 0.3684, Rec 1.0000, F1 0.5000, BalAcc 0.5385
+
+## 2025-12-01 13:10:04
+- task: classification
+- model: direction_logreg_calibrated
+- target: USDCNY=X
+- horizon: 1
+- label_threshold: 0.0015
+- C: 0.1
+- decision_threshold: 0.64
+- features: 10
+- samples: train 294, val 63, test 64
+- metrics: Acc 0.5938, Rec 0.4286, F1 0.4800, BalAcc 0.5754
+
+## 2025-12-01 13:10:23
+- task: regression
+- model: elasticnet
+- target: USDCNY=X
+- horizon: 1
+- features: 48
+- samples: train 816, test 205
+- metrics: R2 0.9404375896180337, RMSE 0.015276563918739942, MAE 0.01156091309865112
+

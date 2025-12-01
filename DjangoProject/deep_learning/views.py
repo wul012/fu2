@@ -45,23 +45,27 @@ def train_lstm(request):
         if target_symbol not in symbols:
             symbols.append(target_symbol)
         
-        # 合并配置
+        # 使用更长的历史数据
+        start_date = '2020-01-01'
+            
         config = {
             'symbols': symbols,
             'target_symbol': target_symbol,
-            'start_date': user_config.get('start_date', '2023-01-01'),
-            'seq_len': user_config.get('seq_len', 20),
-            'hidden_size': user_config.get('hidden_size', 64),
-            'num_layers': user_config.get('num_layers', 2),
-            'dropout': user_config.get('dropout', 0.2),
-            'epochs': user_config.get('epochs', 100),
+            'start_date': start_date,
+            'seq_len': user_config.get('seq_len', 10),  # 缩短序列，减少过拟合
+            'hidden_size': user_config.get('hidden_size', 32),  # 小模型更稳定
+            'num_layers': user_config.get('num_layers', 1),  # 单层LSTM足够
+            'dropout': user_config.get('dropout', 0.3),
+            'epochs': user_config.get('epochs', 200),
             'learning_rate': user_config.get('learning_rate', 0.001),
             'batch_size': user_config.get('batch_size', 32),
-            'early_stopping': user_config.get('early_stopping', 15),
-            'horizon': user_config.get('horizon', 5),
-            'label_threshold': user_config.get('label_threshold', 0.001),
+            'early_stopping': user_config.get('early_stopping', 25),  # 更多耐心
+            'horizon': user_config.get('horizon', 5),  # 预测5天后更稳定
+            'label_threshold': user_config.get('label_threshold', 0.005),  # 只预测大波动
             'ret_lags': user_config.get('ret_lags', [1, 2, 3, 5]),
-            'ret_ma_windows': user_config.get('ret_ma_windows', [5, 10, 20])
+            'ret_ma_windows': user_config.get('ret_ma_windows', [5, 10, 20]),
+            'use_technical_indicators': user_config.get('use_technical_indicators', True),
+            'model_type': user_config.get('model_type', 'lstm')  # 简单LSTM更稳定
         }
         
         logger.info(f"开始训练 LSTM: {target_symbol}")

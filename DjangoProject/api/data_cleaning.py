@@ -320,3 +320,48 @@ def run_cleaning_pipeline(symbol: str, config: dict) -> dict:
     logger.info(f"Cleaning pipeline completed for {symbol}: {initial_rows} -> {final_rows} rows")
     
     return result
+
+
+def get_clean_data(symbol: str, days: int = 180) -> pd.DataFrame:
+    """
+    获取单个符号的历史数据用于回测
+    
+    Args:
+        symbol: 交易符号
+        days: 获取天数
+    
+    Returns:
+        包含 Close 列的 DataFrame
+    """
+    from datetime import datetime, timedelta
+    
+    cleaner = DataCleaner(symbol)
+    df = cleaner.load_data()
+    
+    if df.empty:
+        logger.warning(f"No data for {symbol}, trying yfinance...")
+        # 尝试从 yfinance 获取
+        try:
+            import yfinance as yf
+            end_date = datetime.now()
+            start_date = end_date - timedelta(days=days + 30)  # 多获取一些数据
+            
+            ticker = yf.Ticker(symbol)
+            df = ticker.history(start=start_date, end=end_date)
+            
+            if not df.empty:
+                logger.info(f"Fetched {len(df)} rows from yfinance for {symbol}")
+                return df
+        except Exception as e:
+            logger.error(f"Failed to fetch from yfinance: {e}")
+            return pd.DataFrame()
+    
+    # 转换 value 列为 Close
+    if 'value' in df.columns:
+        df['Close'] = df['value']
+    
+    # 限制天数
+    if len(df) > days:
+        df = df.tail(days)
+    
+    return df

@@ -3,7 +3,7 @@ import { useRoute } from 'vue-router'
 
 const route = useRoute()
 
-// 按功能深浅递进排序：基础 → 分析 → sklearn模型 → 高级可视化 → PyTorch AI → 导出
+// 按功能深浅递进排序：基础 → 分析 → sklearn模型 → 高级可视化 → PyTorch AI → 回测 → 导出
 const menuItems = [
   { path: '/dashboard', icon: 'DataAnalysis', title: '数据概览 (Dashboard)' },
   { path: '/collect', icon: 'Download', title: '数据采集 (Collect)' },
@@ -12,6 +12,7 @@ const menuItems = [
   { path: '/models', icon: 'Setting', title: '模型训练 (Models)' },
   { path: '/cube', icon: 'Box', title: '3D数据魔方 (Cube)' },
   { path: '/decision-flow', icon: 'MagicStick', title: 'AI决策流 (Neural)' },
+  { path: '/backtest', icon: 'Timer', title: '策略回测 (Backtest)' },
   { path: '/export', icon: 'DocumentCopy', title: '数据导出 (Export)' }
 ]
 </script>

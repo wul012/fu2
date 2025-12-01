@@ -53,18 +53,23 @@ class ModelExplainer:
         self.metrics = checkpoint.get('metrics', {})
         self.history = checkpoint.get('history', {})
         
-        # 重建模型
+        # 重建模型 - 根据model_type选择正确的模型类
         input_size = len(self.feature_names)
         hidden_size = self.config.get('hidden_size', 64)
         num_layers = self.config.get('num_layers', 2)
         dropout = self.config.get('dropout', 0.2)
+        model_type = self.config.get('model_type', 'lstm')
         
-        self.model = LSTMPredictor(input_size, hidden_size, num_layers, dropout)
+        if model_type == 'attention_lstm':
+            self.model = AttentionLSTM(input_size, hidden_size, num_layers, dropout)
+        else:
+            self.model = LSTMPredictor(input_size, hidden_size, num_layers, dropout)
+        
         self.model.load_state_dict(checkpoint['model_state'])
         self.model.to(self.device)
         self.model.eval()
         
-        logger.info(f"模型加载成功: {self.model_path}")
+        logger.info(f"模型加载成功: {self.model_path}, 类型: {model_type}")
     
     def predict_with_explanation(self, input_data=None):
         """
@@ -98,8 +103,15 @@ class ModelExplainer:
         # 预测
         with torch.no_grad():
             output = self.model(input_data)
-            probability = float(output.cpu().numpy()[0, 0])
+            raw_probability = float(output.cpu().numpy()[0, 0])
             activations = self.model.get_activations()
+        
+        # 检查是否需要翻转预测方向（训练时检测到的）
+        need_flip = self.metrics.get('need_flip', False)
+        if need_flip:
+            probability = 1.0 - raw_probability  # 翻转概率
+        else:
+            probability = raw_probability
         
         # 计算特征重要性（使用梯度方法）
         feature_importance = self._compute_feature_importance(input_data)
@@ -117,7 +129,8 @@ class ModelExplainer:
                 'probability': probability,
                 'direction': 'up' if probability >= 0.5 else 'down',
                 'confidence': abs(probability - 0.5) * 2,
-                'threshold': 0.5
+                'threshold': 0.5,
+                'calibrated': need_flip  # 标记是否经过校准
             },
             'feature_importance': feature_importance,
             'network_structure': network_structure,
@@ -343,6 +356,20 @@ class ModelExplainer:
         return f'#{r:02x}{g:02x}{b:02x}'
 
 
+def _clean_nan_values(obj):
+    """递归清理字典/列表中的NaN值"""
+    import math
+    if isinstance(obj, dict):
+        return {k: _clean_nan_values(v) for k, v in obj.items()}
+    elif isinstance(obj, list):
+        return [_clean_nan_values(v) for v in obj]
+    elif isinstance(obj, float):
+        if math.isnan(obj) or math.isinf(obj):
+            return None
+        return obj
+    return obj
+
+
 def list_available_models():
     """
     列出所有可用的深度学习模型
@@ -371,12 +398,13 @@ def list_available_models():
                 checkpoint = torch.load(filepath, map_location='cpu', weights_only=False)
                 logger.info(f"[list_available_models] 加载成功: {filename}, keys={list(checkpoint.keys())}")
                 
+                # 清理NaN值防止JSON序列化错误
                 models.append({
                     'name': filename[:-3],  # 去掉 .pt
                     'path': filepath,
                     'created_at': checkpoint.get('created_at'),
-                    'metrics': checkpoint.get('metrics', {}),
-                    'config': checkpoint.get('config', {}),
+                    'metrics': _clean_nan_values(checkpoint.get('metrics', {})),
+                    'config': _clean_nan_values(checkpoint.get('config', {})),
                     'feature_count': len(checkpoint.get('feature_names', []))
                 })
             except Exception as e:
@@ -398,13 +426,13 @@ def get_model_details(model_path):
     if not os.path.exists(model_path):
         raise FileNotFoundError(f"模型不存在: {model_path}")
     
-    checkpoint = torch.load(model_path, map_location='cpu')
+    checkpoint = torch.load(model_path, map_location='cpu', weights_only=False)
     
     return {
         'path': model_path,
         'created_at': checkpoint.get('created_at'),
-        'config': checkpoint.get('config', {}),
+        'config': _clean_nan_values(checkpoint.get('config', {})),
         'feature_names': checkpoint.get('feature_names', []),
-        'metrics': checkpoint.get('metrics', {}),
-        'history': checkpoint.get('history', {})
+        'metrics': _clean_nan_values(checkpoint.get('metrics', {})),
+        'history': _clean_nan_values(checkpoint.get('history', {}))
     }

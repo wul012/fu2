@@ -53,6 +53,12 @@ const routes = [
     name: 'DecisionFlow',
     component: () => import('../views/DecisionFlow.vue'),
     meta: { title: 'AI决策流 (Neural)' }
+  },
+  {
+    path: '/backtest',
+    name: 'Backtest',
+    component: () => import('../views/Backtest.vue'),
+    meta: { title: '策略回测 (Backtest)' }
   }
 ]
 

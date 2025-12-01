@@ -129,33 +129,36 @@ class FinancialDataProcessor:
                 col_name = f'{sym}_ret_std{w}'
                 feature_df[col_name] = ret.rolling(w).std()
             
-            # === 技术指标（可选，通过配置开启）===
-            if self.config.get('use_technical_indicators', True):
-                # RSI (相对强弱指标)
+            # === 精选技术指标（只对目标符号计算，减少噪声）===
+            if self.config.get('use_technical_indicators', True) and sym == self.target_symbol:
+                # RSI 14 - 最经典周期
                 delta = price.diff()
                 gain = delta.where(delta > 0, 0).rolling(14).mean()
                 loss = (-delta.where(delta < 0, 0)).rolling(14).mean()
                 rs = gain / (loss + 1e-10)
                 feature_df[f'{sym}_rsi'] = 100 - (100 / (1 + rs))
                 
-                # MACD
+                # MACD柱状图 - 趋势信号
                 ema12 = price.ewm(span=12, adjust=False).mean()
                 ema26 = price.ewm(span=26, adjust=False).mean()
                 macd = ema12 - ema26
                 signal = macd.ewm(span=9, adjust=False).mean()
-                feature_df[f'{sym}_macd'] = macd
-                feature_df[f'{sym}_macd_signal'] = signal
                 feature_df[f'{sym}_macd_hist'] = macd - signal
                 
-                # 布林带位置
+                # 布林带位置 - 超买超卖
                 ma20 = price.rolling(20).mean()
                 std20 = price.rolling(20).std()
                 upper = ma20 + 2 * std20
                 lower = ma20 - 2 * std20
                 feature_df[f'{sym}_bb_pos'] = (price - lower) / (upper - lower + 1e-10)
                 
-                # 动量
-                feature_df[f'{sym}_momentum'] = price / price.shift(10) - 1
+                # 5日动量 - 短期趋势
+                feature_df[f'{sym}_momentum'] = price / price.shift(5) - 1
+                
+                # 价格位置 - 相对高低点
+                high20 = price.rolling(20).max()
+                low20 = price.rolling(20).min()
+                feature_df[f'{sym}_price_pos'] = (price - low20) / (high20 - low20 + 1e-10)
         
         # 构建标签（未来方向）
         horizon = self.config.get('horizon', 5)
@@ -222,29 +225,36 @@ class FinancialDataProcessor:
                 feature_df[f'{sym}_ret_ma{w}'] = ret.rolling(w).mean()
                 feature_df[f'{sym}_ret_std{w}'] = ret.rolling(w).std()
             
-            # 技术指标（与训练时一致）
-            if self.config.get('use_technical_indicators', True):
+            # 精选技术指标（与训练时完全一致，只对目标符号）
+            if self.config.get('use_technical_indicators', True) and sym == self.target_symbol:
+                # RSI 14
                 delta = price.diff()
                 gain = delta.where(delta > 0, 0).rolling(14).mean()
                 loss = (-delta.where(delta < 0, 0)).rolling(14).mean()
                 rs = gain / (loss + 1e-10)
                 feature_df[f'{sym}_rsi'] = 100 - (100 / (1 + rs))
                 
+                # MACD柱状图
                 ema12 = price.ewm(span=12, adjust=False).mean()
                 ema26 = price.ewm(span=26, adjust=False).mean()
                 macd = ema12 - ema26
                 signal = macd.ewm(span=9, adjust=False).mean()
-                feature_df[f'{sym}_macd'] = macd
-                feature_df[f'{sym}_macd_signal'] = signal
                 feature_df[f'{sym}_macd_hist'] = macd - signal
                 
+                # 布林带位置
                 ma20 = price.rolling(20).mean()
                 std20 = price.rolling(20).std()
                 upper = ma20 + 2 * std20
                 lower = ma20 - 2 * std20
                 feature_df[f'{sym}_bb_pos'] = (price - lower) / (upper - lower + 1e-10)
                 
-                feature_df[f'{sym}_momentum'] = price / price.shift(10) - 1
+                # 5日动量
+                feature_df[f'{sym}_momentum'] = price / price.shift(5) - 1
+                
+                # 价格位置
+                high20 = price.rolling(20).max()
+                low20 = price.rolling(20).min()
+                feature_df[f'{sym}_price_pos'] = (price - low20) / (high20 - low20 + 1e-10)
         
         # 只保留需要的特征列
         feature_df = feature_df[self.feature_names].dropna()

@@ -137,10 +137,7 @@ const handleTrain = async () => {
       ret_lags: normalizeNumberList(trainForm.config.ret_lags),
       ret_ma_windows: normalizeNumberList(trainForm.config.ret_ma_windows)
     }
-    if (Array.isArray(trainForm.config._dateRange) && trainForm.config._dateRange.length === 2) {
-      cfg.start_date = trainForm.config._dateRange[0]
-      cfg.end_date = trainForm.config._dateRange[1]
-    }
+    // start_date 和 end_date 已经在 trainForm.config 中，无需额外处理
 
     const symbolsUnique = Array.from(new Set([...trainForm.symbols, trainForm.target_symbol]))
     const data = await trainModel({
@@ -558,15 +555,23 @@ watch(() => [route.query.tab, route.query.path], async ([tab, path]) => {
             </el-form-item>
 
             <el-form-item label="日期范围">
-              <el-date-picker
-                v-model="trainForm.config._dateRange"
-                type="daterange"
-                range-separator="至"
-                start-placeholder="开始日期"
-                end-placeholder="结束日期"
-                value-format="YYYY-MM-DD"
-                style="width: 100%;"
-              />
+              <div class="date-range-container">
+                <el-date-picker
+                  v-model="trainForm.config.start_date"
+                  type="date"
+                  placeholder="开始日期"
+                  value-format="YYYY-MM-DD"
+                  style="width: 45%;"
+                />
+                <span class="date-separator">至</span>
+                <el-date-picker
+                  v-model="trainForm.config.end_date"
+                  type="date"
+                  placeholder="结束日期"
+                  value-format="YYYY-MM-DD"
+                  style="width: 45%;"
+                />
+              </div>
               <div class="form-tip">训练数据的时间范围 (Date range for training)</div>
             </el-form-item>
 
@@ -946,5 +951,18 @@ watch(() => [route.query.tab, route.query.path], async ([tab, path]) => {
 :deep(.el-statistic__content) {
   font-size: 24px;
   font-weight: 600;
+}
+
+/* 日期范围容器样式 */
+.date-range-container {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.date-separator {
+  color: #909399;
+  font-size: 14px;
 }
 </style>

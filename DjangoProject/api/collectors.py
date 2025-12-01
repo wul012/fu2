@@ -43,6 +43,10 @@ class YFinanceCollector(BaseCollector):
     
     SYMBOLS = {
         'USDCNY=X': {'name': '美元/人民币', 'category': 'fx'},
+        'GBPUSD=X': {'name': '英镑/美元', 'category': 'fx'},
+        'EURUSD=X': {'name': '欧元/美元', 'category': 'fx'},
+        'USDJPY=X': {'name': '美元/日元', 'category': 'fx'},
+        'AUDUSD=X': {'name': '澳元/美元', 'category': 'fx'},
         'XAUUSD=X': {'name': '黄金/美元', 'category': 'commodity'},
         'DX-Y.NYB': {'name': '美元指数', 'category': 'index'},
         'GC=F': {'name': '黄金期货', 'category': 'commodity'},
