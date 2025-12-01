@@ -219,8 +219,8 @@ const renderNetworkChart = (structure) => {
         value: activation,
         itemStyle: {
           color: activation > 0 
-            ? `rgba(34, 197, 94, ${0.3 + Math.abs(activation) * 0.7})`
-            : `rgba(239, 68, 68, ${0.3 + Math.abs(activation) * 0.7})`
+            ? `rgba(239, 68, 68, ${0.3 + Math.abs(activation) * 0.7})`  // 红涨
+            : `rgba(34, 197, 94, ${0.3 + Math.abs(activation) * 0.7})`   // 绿跌
         }
       })
     }
@@ -462,11 +462,11 @@ const startParticleAnimation = (flowData) => {
         y = startY + Math.sin(pathProgress * Math.PI * 4 + particle.id) * 30 * (1 - t) + targetY * t
       }
 
-      // 颜色渐变
+      // 颜色渐变（红涨绿跌）
       const colorProgress = pathProgress
-      const r = Math.floor(100 + colorProgress * (isUp ? -66 : 139))
-      const g = Math.floor(102 + colorProgress * (isUp ? 95 : -34))
-      const b = Math.floor(241 + colorProgress * (isUp ? -147 : -173))
+      const r = Math.floor(100 + colorProgress * (isUp ? 139 : -66))   // 涨→红，跌→绿
+      const g = Math.floor(102 + colorProgress * (isUp ? -34 : 95))
+      const b = Math.floor(241 + colorProgress * (isUp ? -173 : -147))
 
       // 绘制粒子
       ctx.beginPath()
