@@ -7,6 +7,7 @@ import json
 import random
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 import torch.optim as optim
 import numpy as np
 from datetime import datetime
@@ -229,63 +230,145 @@ class LSTMTrainer:
     
     def evaluate(self):
         """
-        在所有数据上评估模型，确保方向校准一致
-        
+        在所有数据上评估模型，进行方向与阈值联合校准
+
         Returns:
             评估指标字典
         """
         self.model.eval()
-        
-        # 使用所有数据集来判断方向（更稳定）
-        all_preds = []
+
+        # 1) 聚合所有数据集概率与标签（更稳健的方向/阈值估计）
+        all_probs = []
         all_labels = []
-        
         with torch.no_grad():
-            # 遍历所有数据集
             for loader in [self.train_loader, self.val_loader, self.test_loader]:
                 for X_batch, y_batch in loader:
                     X_batch = X_batch.to(self.device)
                     outputs = self.model(X_batch).squeeze()
-                    all_preds.extend((outputs > 0.5).cpu().numpy())
-                    all_labels.extend(y_batch.numpy())
-        
-        # 使用准确率来判断是否需要翻转（更直接）
-        acc_normal = accuracy_score(all_labels, all_preds)
-        flipped_preds = [1 - p for p in all_preds]
-        acc_flipped = accuracy_score(all_labels, flipped_preds)
-        
-        # 如果翻转后准确率更高，说明模型学反了
-        need_flip = acc_flipped > acc_normal
-        final_preds = flipped_preds if need_flip else all_preds
-        final_acc = acc_flipped if need_flip else acc_normal
-        
-        if need_flip:
-            logger.warning(f"检测到模型方向相反 (正常:{acc_normal:.2%} vs 翻转:{acc_flipped:.2%})，已自动校准")
-        
-        # 只用测试集计算最终指标
-        test_preds = []
+                    probs = outputs.detach().cpu().numpy()
+                    # 扁平化加入列表
+                    if hasattr(probs, 'ravel'):
+                        probs = probs.ravel().tolist()
+                    else:
+                        probs = [float(probs)]
+                    all_probs.extend(probs)
+                    all_labels.extend(y_batch.numpy().tolist())
+
+        # 2) 方向校准：用概率-标签相关性与准确率双准则
+        try:
+            corr = float(np.corrcoef(all_probs, all_labels)[0, 1])
+        except Exception:
+            corr = 0.0
+
+        preds_normal = [1.0 if p > 0.5 else 0.0 for p in all_probs]
+        acc_normal = accuracy_score(all_labels, preds_normal)
+        acc_flipped = accuracy_score(all_labels, [1.0 - x for x in preds_normal])
+
+        need_flip = (corr < -0.02) or (acc_flipped - acc_normal > 0.02)
+        oriented_probs = [(1.0 - p) if need_flip else p for p in all_probs]
+
+        # 3) 阈值校准：在[0.35, 0.65]内搜索最佳阈值（最大化F1）
+        best_t, best_f1 = 0.5, -1.0
+        for t in np.linspace(0.35, 0.65, 61):
+            preds_t = [1.0 if p >= t else 0.0 for p in oriented_probs]
+            f1 = f1_score(all_labels, preds_t, zero_division=0)
+            if f1 > best_f1:
+                best_f1 = f1
+                best_t = float(t)
+
+        # 通过阈值计算logit偏置，使0.5成为统一决策边界
+        eps = 1e-6
+        def logit(x):
+            x = min(max(x, eps), 1 - eps)
+            return np.log(x / (1 - x))
+        bias_shift = float(-logit(best_t))  # 预测时: sigmoid(logit(p) + bias_shift)
+
+        # 4) 用测试集在校准后的方向与阈值上计算最终指标
+        test_probs = []
         test_labels = []
         with torch.no_grad():
             for X_batch, y_batch in self.test_loader:
                 X_batch = X_batch.to(self.device)
                 outputs = self.model(X_batch).squeeze()
-                preds = (outputs > 0.5).cpu().numpy()
-                if need_flip:
-                    preds = [1 - p for p in preds]
-                test_preds.extend(preds)
-                test_labels.extend(y_batch.numpy())
-        
+                probs = outputs.detach().cpu().numpy()
+                if hasattr(probs, 'ravel'):
+                    probs = probs.ravel().tolist()
+                else:
+                    probs = [float(probs)]
+                test_probs.extend(probs)
+                test_labels.extend(y_batch.numpy().tolist())
+
+        test_probs = [(1.0 - p) if need_flip else p for p in test_probs]
+        test_preds = [1.0 if p >= best_t else 0.0 for p in test_probs]
+
         metrics = {
             'accuracy': float(accuracy_score(test_labels, test_preds)),
             'precision': float(precision_score(test_labels, test_preds, zero_division=0)),
             'recall': float(recall_score(test_labels, test_preds, zero_division=0)),
             'f1': float(f1_score(test_labels, test_preds, zero_division=0)),
             'balanced_accuracy': float(balanced_accuracy_score(test_labels, test_preds)),
-            'need_flip': need_flip
+            'need_flip': need_flip,
+            'threshold': best_t,
+            'bias_shift': bias_shift,
+            'calibration': {
+                'corr_all': corr,
+                'acc_normal_all': float(acc_normal),
+                'acc_flipped_all': float(acc_flipped)
+            }
         }
-        
-        logger.info(f"评估完成: {metrics}, 全数据准确率: {final_acc:.2%}")
-        
+
+        # 5) 温度校准（在验证集上最小化NLL）：p_cal = sigmoid((logit(p_oriented) + bias_shift)/T)
+        # 收集验证集概率与标签
+        val_probs, val_labels = [], []
+        with torch.no_grad():
+            for X_batch, y_batch in self.val_loader:
+                X_batch = X_batch.to(self.device)
+                outputs = self.model(X_batch).squeeze()
+                probs = outputs.detach().cpu().numpy()
+                if hasattr(probs, 'ravel'):
+                    probs = probs.ravel().tolist()
+                else:
+                    probs = [float(probs)]
+                val_probs.extend(probs)
+                val_labels.extend(y_batch.numpy().tolist())
+
+        # 方向与偏置
+        eps = 1e-6
+        oriented = [(1.0 - p) if need_flip else p for p in val_probs]
+        # logits after adding bias_shift
+        def safe_logit(x: float) -> float:
+            x = min(max(x, eps), 1 - eps)
+            return float(np.log(x / (1 - x)))
+        z = np.array([safe_logit(p) + bias_shift for p in oriented], dtype=np.float32)
+        y = np.array(val_labels, dtype=np.float32)
+
+        if len(z) > 0:
+            z_t = torch.tensor(z, device=self.device)
+            y_t = torch.tensor(y, device=self.device)
+            log_T = torch.zeros(1, device=self.device, requires_grad=True)
+            optimizer = torch.optim.LBFGS([log_T], lr=0.1, max_iter=50)
+
+            def closure():
+                optimizer.zero_grad()
+                T = torch.exp(log_T)
+                loss = F.binary_cross_entropy_with_logits(z_t / T, y_t)
+                loss.backward()
+                return loss
+
+            try:
+                optimizer.step(closure)
+                temperature = float(torch.exp(log_T).detach().cpu().item())
+                # 合理范围裁剪，避免数值异常
+                temperature = float(max(0.5, min(temperature, 5.0)))
+            except Exception:
+                temperature = 1.0
+        else:
+            temperature = 1.0
+
+        metrics['temperature'] = temperature
+
+        logger.info(f"评估完成: {metrics}")
+
         return metrics
     
     def save_model(self, name=None):

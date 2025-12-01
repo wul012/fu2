@@ -3,13 +3,14 @@
 提取神经网络决策过程的可视化数据
 """
 import os
+import math
 import torch
 import numpy as np
 from datetime import datetime
 import logging
 
 from .lstm_model import LSTMPredictor, AttentionLSTM
-from .dataset import FinancialDataProcessor
+from .dataset import FinancialDataProcessor, create_data_loaders
 
 logger = logging.getLogger(__name__)
 
@@ -100,18 +101,93 @@ class ModelExplainer:
         
         input_data = input_data.to(self.device)
         
-        # 预测
+        # 预测（获取原始概率）
         with torch.no_grad():
             output = self.model(input_data)
             raw_probability = float(output.cpu().numpy()[0, 0])
             activations = self.model.get_activations()
-        
-        # 检查是否需要翻转预测方向（训练时检测到的）
-        need_flip = self.metrics.get('need_flip', False)
-        if need_flip:
-            probability = 1.0 - raw_probability  # 翻转概率
-        else:
-            probability = raw_probability
+
+        # 应用训练时记录的方向/阈值/温度校准；若缺失则即时校准（兼容旧模型）
+        need_flip = bool(self.metrics.get('need_flip', False))
+        bias_shift = float(self.metrics.get('bias_shift', 0.0) or 0.0)
+        temperature = float(self.metrics.get('temperature', 1.0) or 1.0)
+
+        if abs(bias_shift) == 0.0 and 'threshold' not in self.metrics:
+            try:
+                # 重新加载全量数据用于校准
+                processor = FinancialDataProcessor(
+                    symbols=self.config.get('symbols', ['USDCNY=X', 'DX-Y.NYB']),
+                    target_symbol=self.config.get('target_symbol', 'USDCNY=X'),
+                    config=self.config
+                )
+                processor.scaler = self.scaler
+                processor.feature_names = self.feature_names
+                start_date = self.config.get('start_date')
+                features, labels, _ = processor.load_and_process(start_date=start_date)
+                seq_len = self.config.get('seq_len', 20)
+                batch_size = self.config.get('batch_size', 32)
+                train_loader, val_loader, test_loader = create_data_loaders(features, labels, seq_len, batch_size)
+
+                # 收集概率与标签
+                all_probs, all_labels = [], []
+                with torch.no_grad():
+                    for loader in [train_loader, val_loader, test_loader]:
+                        for Xb, yb in loader:
+                            Xb = Xb.to(self.device)
+                            out = self.model(Xb).squeeze()
+                            probs = out.detach().cpu().numpy()
+                            probs = probs.ravel().tolist() if hasattr(probs, 'ravel') else [float(probs)]
+                            all_probs.extend(probs)
+                            all_labels.extend(yb.numpy().tolist())
+
+                # 方向判定
+                import numpy as _np
+                try:
+                    corr = float(_np.corrcoef(all_probs, all_labels)[0, 1])
+                except Exception:
+                    corr = 0.0
+                preds_normal = [1.0 if p > 0.5 else 0.0 for p in all_probs]
+                from sklearn.metrics import accuracy_score as _acc
+                acc_n = _acc(all_labels, preds_normal)
+                acc_f = _acc(all_labels, [1.0 - x for x in preds_normal])
+                need_flip = (corr < -0.02) or (acc_f - acc_n > 0.02)
+                oriented_probs = [(1.0 - p) if need_flip else p for p in all_probs]
+
+                # 阈值搜索
+                from sklearn.metrics import f1_score as _f1
+                best_t, best_f1 = 0.5, -1
+                for t in _np.linspace(0.35, 0.65, 61):
+                    preds_t = [1.0 if p >= t else 0.0 for p in oriented_probs]
+                    f1 = _f1(all_labels, preds_t, zero_division=0)
+                    if f1 > best_f1:
+                        best_f1, best_t = f1, float(t)
+                # 计算偏置
+                eps = 1e-6
+                tt = min(max(best_t, eps), 1 - eps)
+                bias_shift = float(-_np.log(tt / (1 - tt)))
+                # 更新到内存的metrics（不写回文件）
+                self.metrics['need_flip'] = need_flip
+                self.metrics['threshold'] = best_t
+                self.metrics['bias_shift'] = bias_shift
+            except Exception as _calib_err:
+                logger.warning(f"即时校准失败: {_calib_err}")
+
+        # 先做方向校准
+        prob_oriented = 1.0 - raw_probability if need_flip else raw_probability
+
+        # 再做阈值（偏置）+ 温度校准：p' = sigmoid((logit(p) + bias_shift)/temperature)
+        probability = prob_oriented
+        if bias_shift != 0.0:
+            eps = 1e-6
+            p = min(max(prob_oriented, eps), 1 - eps)
+            logit_p = math.log(p / (1 - p))
+            probability = 1.0 / (1.0 + math.exp(-((logit_p + bias_shift) / max(1e-6, temperature))))
+        elif abs(temperature - 1.0) > 1e-6:
+            # 即使没有偏置，也单独应用温度校准
+            eps = 1e-6
+            p = min(max(prob_oriented, eps), 1 - eps)
+            logit_p = math.log(p / (1 - p))
+            probability = 1.0 / (1.0 + math.exp(-(logit_p / max(1e-6, temperature))))
         
         # 计算特征重要性（使用梯度方法）
         feature_importance = self._compute_feature_importance(input_data)
@@ -129,8 +205,8 @@ class ModelExplainer:
                 'probability': probability,
                 'direction': 'up' if probability >= 0.5 else 'down',
                 'confidence': abs(probability - 0.5) * 2,
-                'threshold': 0.5,
-                'calibrated': need_flip  # 标记是否经过校准
+                'threshold': 0.5,  # 经过偏置/温度校准后统一使用0.5阈值
+                'calibrated': bool(need_flip or abs(bias_shift) > 0 or abs(temperature - 1.0) > 1e-6)
             },
             'feature_importance': feature_importance,
             'network_structure': network_structure,

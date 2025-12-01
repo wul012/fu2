@@ -938,11 +938,20 @@ def run_monte_carlo_api(request):
     try:
         data = request.data
         symbol = data.get('symbol', 'USDCNY=X')
-        days = data.get('days', 30)
+        days = data.get('days', 5)
         history_days = data.get('history_days', 756)
         simulations = data.get('simulations', 1000)
+        threshold = data.get('threshold', 0.005)
+        start_date = data.get('start_date', '2020-01-01')
         
-        result = run_monte_carlo(symbol, days, simulations, history_days=history_days)
+        result = run_monte_carlo(
+            symbol,
+            days,
+            simulations,
+            history_days=history_days,
+            threshold=threshold,
+            start_date=start_date,
+        )
         
         return Response({
             'success': True,
