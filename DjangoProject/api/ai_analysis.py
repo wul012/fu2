@@ -87,17 +87,25 @@ def analyze_financial_data(data: dict) -> dict:
         return fallback_analysis(data)
     
     try:
+        # 获取时间范围信息
+        summary = data.get('summary', {})
+        dates = data.get('dates', [])
+        date_range = summary.get('date_range', f"{dates[0] if dates else '未知'} ~ {dates[-1] if dates else '未知'}")
+        trading_days = summary.get('trading_days', len(dates))
+        days_requested = summary.get('days_requested', trading_days)
+        
         # 构建提示词
         prompt = f"""你是 Claude Sonnet 4.5，由 Anthropic 开发的 AI 助手。
 你正在作为专业的金融分析师工作。请分析以下金融市场数据，给出简洁有力的分析报告。
 
 数据摘要：
 - 分析资产：{', '.join([s['name'] for s in data.get('symbols', [])])}
-- 时间范围：{data.get('dates', ['未知'])[0]} 至 {data.get('dates', ['未知'])[-1]}
-- 平均涨跌幅：{data.get('summary', {}).get('avg_change', 0):.2f}%
-- 市场波动率：{data.get('summary', {}).get('volatility', 0):.2f}%
-- 表现最佳：{data.get('summary', {}).get('best_performer', {}).get('name', '未知')} (+{data.get('summary', {}).get('best_performer', {}).get('change', 0):.2f}%)
-- 表现最弱：{data.get('summary', {}).get('worst_performer', {}).get('name', '未知')} ({data.get('summary', {}).get('worst_performer', {}).get('change', 0):.2f}%)
+- 数据范围：最近 {days_requested} 天（{trading_days} 个交易日）
+- 日期区间：{date_range}
+- 平均涨跌幅：{summary.get('avg_change', 0):.2f}%
+- 市场波动率：{summary.get('volatility', 0):.2f}%
+- 表现最佳：{summary.get('best_performer', {}).get('name', '未知')} (+{summary.get('best_performer', {}).get('change', 0):.2f}%)
+- 表现最弱：{summary.get('worst_performer', {}).get('name', '未知')} ({summary.get('worst_performer', {}).get('change', 0):.2f}%)
 - 异常波动点：{data.get('summary', {}).get('anomalies', 0)} 个
 
 请用中文回答，包含以下内容（每项1-2句话）：
@@ -203,9 +211,31 @@ def chat_with_ai(data: dict) -> dict:
         
         # 添加当前问题
         symbols_info = ', '.join([s.get('name', s.get('symbol', '')) for s in context.get('symbols', [])])
-        system_context = f"""你是 Claude Sonnet 4.5，由 Anthropic 开发的 AI 助手。
-你正在作为专业的金融分析助手工作。当前分析的资产包括：{symbols_info}。
-请用简洁专业的中文回答用户问题。"""
+        # 获取时间范围信息
+        date_range = context.get('date_range', '')
+        trading_days = context.get('trading_days', 0)
+        days_requested = context.get('days_requested', trading_days)
+        
+        # 获取各资产表现数据
+        asset_performance = context.get('asset_performance', [])
+        performance_text = '\n'.join([
+            f"  - {a.get('name', '未知')}: 期间均涨幅 {a.get('avg_change', 0)}%, 最近涨幅 {a.get('last_change', 0)}%"
+            for a in asset_performance
+        ]) if asset_performance else '暂无数据'
+        
+        system_context = f"""你是专业的金融分析助手。请严格基于以下真实数据来回答用户问题，不要编造数据。
+
+【当前数据上下文】
+- 数据范围：最近 {days_requested} 天（{trading_days} 个交易日）
+- 日期区间：{date_range}
+- 各资产实际表现：
+{performance_text}
+
+【回答要求】
+1. 必须引用上述真实数据来支撑你的观点
+2. 如果用户问的资产不在数据中，明确告知没有该数据
+3. 不要给出没有数据支撑的预测
+4. 用简洁专业的中文回答"""
         
         messages.append({
             "role": "user", 

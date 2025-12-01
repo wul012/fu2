@@ -151,7 +151,10 @@ const loadData = async () => {
     }
     
     renderChart()
-    ElMessage.success(`成功加载 ${res.data.symbols.length} 个货币对，${res.data.dates.length} 天数据`)
+    
+    // 提示实际加载的数据量
+    const actualDays = res.data.dates.length
+    ElMessage.success(`成功加载 ${res.data.symbols.length} 个货币对，${actualDays} 个交易日数据`)
   } catch (error) {
     console.error('加载数据失败:', error)
     ElMessage.error(error.response?.data?.error || '数据加载失败，请稍后重试')
@@ -188,15 +191,20 @@ const analyzeData = async () => {
   const anomalies = allChanges.filter(c => Math.abs(c) > 3).length
   
   try {
+    const dates = cubeData.value.dates
     const response = await axios.post(`${API_BASE}/ai/analyze/`, {
       symbols: cubeData.value.symbols,
-      dates: cubeData.value.dates,
+      dates: dates,
       summary: {
         avg_change: avgChange,
         volatility: volatility,
         best_performer: best,
         worst_performer: worst,
-        anomalies: anomalies
+        anomalies: anomalies,
+        // 添加时间范围信息
+        days_requested: uiControls.value.days,
+        trading_days: dates.length,
+        date_range: dates.length > 0 ? `${dates[0]} ~ ${dates[dates.length - 1]}` : ''
       }
     })
     
@@ -280,12 +288,33 @@ const askQuestion = async () => {
   aiAnalyzing.value = true
   
   try {
+    const dates = cubeData.value.dates
+    
+    // 计算每个资产的表现数据
+    const assetPerformance = cubeData.value.symbols.map((symbol, idx) => {
+      const changes = cubeData.value.data[idx]?.map(d => d?.change_pct || 0).filter(c => c !== 0) || []
+      const avgChange = changes.length > 0 ? changes.reduce((a, b) => a + b, 0) / changes.length : 0
+      const lastChange = changes.length > 0 ? changes[changes.length - 1] : 0
+      return {
+        name: symbol.name,
+        symbol: symbol.symbol,
+        avg_change: avgChange.toFixed(2),
+        last_change: lastChange.toFixed(2)
+      }
+    })
+    
     const response = await axios.post(`${API_BASE}/ai/chat/`, {
       question: question,
       context: {
         symbols: cubeData.value.symbols,
-        dates: cubeData.value.dates,
-        history: chatHistory.value.slice(-6)  // 最近3轮对话
+        dates: dates,
+        history: chatHistory.value.slice(-6),  // 最近3轮对话
+        // 添加时间范围信息
+        days_requested: uiControls.value.days,
+        trading_days: dates.length,
+        date_range: dates.length > 0 ? `${dates[0]} ~ ${dates[dates.length - 1]}` : '',
+        // 添加资产表现数据
+        asset_performance: assetPerformance
       }
     })
     
@@ -1064,11 +1093,11 @@ const renderChart = () => {
           const isFuture = dateIdx > currentIdx
           const isRecent = timeDist > 0 && timeDist <= 2
           
-          let alpha = 1, size = 12
-          if (isFuture) { alpha = 0.15; size = 6 }
-          else if (isCurrent) { alpha = 1; size = 24 }
-          else if (isRecent) { alpha = 0.7 - timeDist * 0.2; size = 18 - timeDist * 3 }
-          else { alpha = 0.6; size = 10 }
+          let alpha = 1, size = 8
+          if (isFuture) { alpha = 0.15; size = 4 }
+          else if (isCurrent) { alpha = 1; size = 16 }
+          else if (isRecent) { alpha = 0.7 - timeDist * 0.2; size = 12 - timeDist * 2 }
+          else { alpha = 0.6; size = 6 }
           
           colors.push(color.r * alpha, color.g * alpha, color.b * alpha)
           sizes.push(size)
@@ -1112,7 +1141,7 @@ const renderChart = () => {
           const isFuture = pIdx > currentIdx
           
           // 球体大小：当前点大，已播放中等，未来小
-          const sphereSize = isCurrent ? 4 : (isFuture ? 1.5 : 2.5)
+          const sphereSize = isCurrent ? 2.5 : (isFuture ? 1 : 1.5)
           const sphereGeom = new THREE.SphereGeometry(sphereSize, 12, 12)
           
           // 球体颜色和透明度
@@ -1303,6 +1332,17 @@ watch(() => uiControls.value.chartType, () => {
 
 watch(() => uiControls.value.colorScheme, () => {
   renderChart()
+})
+
+// 监听时间跨度变化，重新加载数据并清空AI对话
+watch(() => uiControls.value.days, async () => {
+  await loadData()
+  renderChart()
+  // 清空AI对话历史，因为数据已更新
+  if (chatHistory.value.length > 0) {
+    chatHistory.value = []
+    ElMessage.info('数据范围已更新，请重新进行AI分析')
+  }
 })
 
 watch(() => selectedSymbols.value, () => {

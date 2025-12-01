@@ -742,8 +742,12 @@ def get_3d_cube_data(request):
         days = int(request.GET.get('days', 30))
         symbols_param = request.GET.get('symbols', '')
         
-        # 计算日期范围
-        end_date = timezone.now().date()
+        # 获取数据库中最新的数据日期作为结束日期（而非今天）
+        latest_data = TimeSeriesData.objects.order_by('-date').first()
+        if latest_data:
+            end_date = latest_data.date
+        else:
+            end_date = timezone.now().date()
         start_date = end_date - timedelta(days=days)
         
         # 获取符号列表 - 放宽条件，获取所有有数据的时间序列
