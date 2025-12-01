@@ -111,20 +111,51 @@ class FinancialDataProcessor:
             if sym not in returns.columns:
                 continue
             
+            price = aligned[sym]
+            ret = returns[sym]
+            
             # 收益率滞后
             for lag in lags:
                 col_name = f'{sym}_ret_lag{lag}'
-                feature_df[col_name] = returns[sym].shift(lag)
+                feature_df[col_name] = ret.shift(lag)
             
             # 滚动均值
             for w in windows:
                 col_name = f'{sym}_ret_ma{w}'
-                feature_df[col_name] = returns[sym].rolling(w).mean()
+                feature_df[col_name] = ret.rolling(w).mean()
             
             # 滚动标准差（波动率）
             for w in windows:
                 col_name = f'{sym}_ret_std{w}'
-                feature_df[col_name] = returns[sym].rolling(w).std()
+                feature_df[col_name] = ret.rolling(w).std()
+            
+            # === 技术指标（可选，通过配置开启）===
+            if self.config.get('use_technical_indicators', True):
+                # RSI (相对强弱指标)
+                delta = price.diff()
+                gain = delta.where(delta > 0, 0).rolling(14).mean()
+                loss = (-delta.where(delta < 0, 0)).rolling(14).mean()
+                rs = gain / (loss + 1e-10)
+                feature_df[f'{sym}_rsi'] = 100 - (100 / (1 + rs))
+                
+                # MACD
+                ema12 = price.ewm(span=12, adjust=False).mean()
+                ema26 = price.ewm(span=26, adjust=False).mean()
+                macd = ema12 - ema26
+                signal = macd.ewm(span=9, adjust=False).mean()
+                feature_df[f'{sym}_macd'] = macd
+                feature_df[f'{sym}_macd_signal'] = signal
+                feature_df[f'{sym}_macd_hist'] = macd - signal
+                
+                # 布林带位置
+                ma20 = price.rolling(20).mean()
+                std20 = price.rolling(20).std()
+                upper = ma20 + 2 * std20
+                lower = ma20 - 2 * std20
+                feature_df[f'{sym}_bb_pos'] = (price - lower) / (upper - lower + 1e-10)
+                
+                # 动量
+                feature_df[f'{sym}_momentum'] = price / price.shift(10) - 1
         
         # 构建标签（未来方向）
         horizon = self.config.get('horizon', 5)
@@ -181,12 +212,39 @@ class FinancialDataProcessor:
             if sym not in returns.columns:
                 continue
             
+            price = aligned[sym]
+            ret = returns[sym]
+            
             for lag in lags:
-                feature_df[f'{sym}_ret_lag{lag}'] = returns[sym].shift(lag)
+                feature_df[f'{sym}_ret_lag{lag}'] = ret.shift(lag)
             
             for w in windows:
-                feature_df[f'{sym}_ret_ma{w}'] = returns[sym].rolling(w).mean()
-                feature_df[f'{sym}_ret_std{w}'] = returns[sym].rolling(w).std()
+                feature_df[f'{sym}_ret_ma{w}'] = ret.rolling(w).mean()
+                feature_df[f'{sym}_ret_std{w}'] = ret.rolling(w).std()
+            
+            # 技术指标（与训练时一致）
+            if self.config.get('use_technical_indicators', True):
+                delta = price.diff()
+                gain = delta.where(delta > 0, 0).rolling(14).mean()
+                loss = (-delta.where(delta < 0, 0)).rolling(14).mean()
+                rs = gain / (loss + 1e-10)
+                feature_df[f'{sym}_rsi'] = 100 - (100 / (1 + rs))
+                
+                ema12 = price.ewm(span=12, adjust=False).mean()
+                ema26 = price.ewm(span=26, adjust=False).mean()
+                macd = ema12 - ema26
+                signal = macd.ewm(span=9, adjust=False).mean()
+                feature_df[f'{sym}_macd'] = macd
+                feature_df[f'{sym}_macd_signal'] = signal
+                feature_df[f'{sym}_macd_hist'] = macd - signal
+                
+                ma20 = price.rolling(20).mean()
+                std20 = price.rolling(20).std()
+                upper = ma20 + 2 * std20
+                lower = ma20 - 2 * std20
+                feature_df[f'{sym}_bb_pos'] = (price - lower) / (upper - lower + 1e-10)
+                
+                feature_df[f'{sym}_momentum'] = price / price.shift(10) - 1
         
         # 只保留需要的特征列
         feature_df = feature_df[self.feature_names].dropna()

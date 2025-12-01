@@ -29,7 +29,9 @@ const trainForm = reactive({
     learning_rate: 0.001,
     batch_size: 32,
     horizon: 5,
-    label_threshold: 0.001
+    label_threshold: 0.001,
+    model_type: 'lstm',  // lstm 或 attention_lstm
+    use_technical_indicators: true  // 是否使用技术指标
   }
 })
 
@@ -149,12 +151,22 @@ const renderLossChart = (history) => {
       text: '训练过程',
       textStyle: { color: '#e2e8f0', fontSize: 14 }
     },
-    tooltip: { trigger: 'axis' },
+    tooltip: { 
+      trigger: 'axis',
+      confine: true,  // 限制在图表区域内
+      formatter: (params) => {
+        let result = `Epoch ${params[0].axisValue}<br/>`
+        params.forEach(p => {
+          result += `${p.marker} ${p.seriesName}: ${p.value.toFixed(4)}<br/>`
+        })
+        return result
+      }
+    },
     legend: {
       data: ['训练损失', '验证损失'],
       textStyle: { color: '#94a3b8' }
     },
-    grid: { left: '10%', right: '5%', bottom: '15%' },
+    grid: { left: '12%', right: '5%', bottom: '15%' },
     xAxis: {
       type: 'category',
       data: history.train_loss.map((_, i) => i + 1),
@@ -547,7 +559,7 @@ onBeforeUnmount(() => {
             <span class="title-icon">🌊</span>
             AI 决策流
           </h1>
-          <p class="page-subtitle">Neural Decision Flow - LSTM 深度学习可视化</p>
+          <p class="page-subtitle">Neural Decision Flow - LSTM/Attention 深度学习可视化</p>
         </div>
       </div>
     </div>
@@ -613,6 +625,19 @@ onBeforeUnmount(() => {
 
             <el-form-item label="预测周期 (天)">
               <el-slider v-model="trainForm.config.horizon" :min="1" :max="30" show-input size="small" />
+            </el-form-item>
+
+            <el-form-item label="模型类型">
+              <el-radio-group v-model="trainForm.config.model_type" size="small">
+                <el-radio label="lstm">LSTM</el-radio>
+                <el-radio label="attention_lstm">Attention</el-radio>
+              </el-radio-group>
+            </el-form-item>
+
+            <el-form-item>
+              <el-checkbox v-model="trainForm.config.use_technical_indicators">
+                使用技术指标 (RSI/MACD/布林带)
+              </el-checkbox>
             </el-form-item>
 
             <el-button type="primary" @click="handleTrain" :loading="training" style="width: 100%; margin-top: 10px;">

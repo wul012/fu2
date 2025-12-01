@@ -672,11 +672,17 @@ const createGrid = () => {
   }
 }
 
-// 创建悬停辅助线（从点到三个面）
+// 创建悬停辅助线（从点到三个面，根据视角动态调整）
 const createHoverLines = (x, y, z) => {
   removeHoverLines()
   
+  if (!camera) return
+  
   hoverLines = new THREE.Group()
+  
+  // 根据相机位置决定投影方向
+  const camX = camera.position.x > 0
+  const camZ = camera.position.z > 0
   
   // 虚线材质 - 更醒目的黄色
   const dashMaterial = new THREE.LineDashedMaterial({
@@ -686,7 +692,7 @@ const createHoverLines = (x, y, z) => {
     linewidth: 2
   })
   
-  // 到底部 (Y=-40) - 垂直线
+  // 到底部 (Y=-40) - 垂直线（始终显示）
   const toBottomGeom = new THREE.BufferGeometry().setFromPoints([
     new THREE.Vector3(x, y, z),
     new THREE.Vector3(x, -40, z)
@@ -695,19 +701,21 @@ const createHoverLines = (x, y, z) => {
   toBottomLine.computeLineDistances()
   hoverLines.add(toBottomLine)
   
-  // 到左侧 (X=-50)
-  const toLeftGeom = new THREE.BufferGeometry().setFromPoints([
+  // 到侧面 - 根据相机X位置决定投影到左侧还是右侧
+  const sideX = camX ? -50 : 50
+  const toSideGeom = new THREE.BufferGeometry().setFromPoints([
     new THREE.Vector3(x, y, z),
-    new THREE.Vector3(-50, y, z)
+    new THREE.Vector3(sideX, y, z)
   ])
-  const toLeftLine = new THREE.Line(toLeftGeom, dashMaterial.clone())
-  toLeftLine.computeLineDistances()
-  hoverLines.add(toLeftLine)
+  const toSideLine = new THREE.Line(toSideGeom, dashMaterial.clone())
+  toSideLine.computeLineDistances()
+  hoverLines.add(toSideLine)
   
-  // 到后侧 (Z=-50)
+  // 到前/后面 - 根据相机Z位置决定投影方向
+  const backZ = camZ ? -50 : 50
   const toBackGeom = new THREE.BufferGeometry().setFromPoints([
     new THREE.Vector3(x, y, z),
-    new THREE.Vector3(x, y, -50)
+    new THREE.Vector3(x, y, backZ)
   ])
   const toBackLine = new THREE.Line(toBackGeom, dashMaterial.clone())
   toBackLine.computeLineDistances()
@@ -722,14 +730,14 @@ const createHoverLines = (x, y, z) => {
   bottomMarker.position.set(x, -40, z)
   hoverLines.add(bottomMarker)
   
-  // 左侧交点
-  const leftMarker = new THREE.Mesh(markerGeom, markerMat.clone())
-  leftMarker.position.set(-50, y, z)
-  hoverLines.add(leftMarker)
+  // 侧面交点
+  const sideMarker = new THREE.Mesh(markerGeom, markerMat.clone())
+  sideMarker.position.set(sideX, y, z)
+  hoverLines.add(sideMarker)
   
-  // 后侧交点
+  // 前/后面交点
   const backMarker = new THREE.Mesh(markerGeom, markerMat.clone())
-  backMarker.position.set(x, y, -50)
+  backMarker.position.set(x, y, backZ)
   hoverLines.add(backMarker)
   
   scene.add(hoverLines)
