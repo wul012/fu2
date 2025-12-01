@@ -183,6 +183,11 @@ const formatTime = (ts) => {
   } catch (_) { return String(ts) }
 }
 
+// 下载文件
+const handleDownload = (row) => {
+  window.open(`/api/export/download/?id=${row.id}`, '_blank')
+}
+
 onMounted(() => {
   loadSymbols()
   loadExports()
@@ -418,16 +423,18 @@ onMounted(() => {
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="160" fixed="right">
+        <el-table-column label="操作" width="180" fixed="right">
           <template #default="scope">
-            <el-button size="small" type="primary" link @click="window.open(`/api/export/download/?id=${scope.row.id}`, '_blank')">
-              <el-icon><Download /></el-icon>
-              下载
-            </el-button>
-            <el-button size="small" type="danger" link :loading="deletingId===scope.row.id" @click="handleDeleteExport(scope.row)">
-              <el-icon><Delete /></el-icon>
-              删除
-            </el-button>
+            <div class="action-buttons">
+              <el-button size="small" type="primary" @click="handleDownload(scope.row)">
+                <el-icon><Download /></el-icon>
+                下载
+              </el-button>
+              <el-button size="small" type="danger" plain :loading="deletingId===scope.row.id" @click="handleDeleteExport(scope.row)">
+                <el-icon><Delete /></el-icon>
+                删除
+              </el-button>
+            </div>
           </template>
         </el-table-column>
       </el-table>
@@ -716,6 +723,34 @@ onMounted(() => {
   margin-top: 24px;
   display: flex;
   justify-content: flex-end;
+}
+
+.action-buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.action-buttons .el-button {
+  padding: 6px 12px;
+  font-weight: 500;
+}
+
+.action-buttons .el-button--primary {
+  background: linear-gradient(135deg, #409EFF, #337ecc);
+  border: none;
+}
+
+.action-buttons .el-button--danger.is-plain {
+  color: #F56C6C;
+  border-color: #F56C6C;
+  background: rgba(245, 108, 108, 0.1);
+}
+
+.action-buttons .el-button--danger.is-plain:hover {
+  color: #fff;
+  background: #F56C6C;
+  border-color: #F56C6C;
 }
 
 :deep(.el-table th.el-table__cell) {
