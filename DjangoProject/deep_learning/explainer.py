@@ -39,7 +39,7 @@ class ModelExplainer:
             model_path: 模型文件路径
         """
         self.model_path = model_path
-        self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+        self.device = torch.device('cpu')
         
         # 加载模型
         self._load_model()
@@ -70,7 +70,7 @@ class ModelExplainer:
         self.model.to(self.device)
         self.model.eval()
         
-        logger.info(f"模型加载成功: {self.model_path}, 类型: {model_type}")
+        logger.info(f"模型加载成功: {self.model_path}, 类型: {model_type}, 设备: {self.device}")
     
     def predict_with_explanation(self, input_data=None):
         """
@@ -101,11 +101,20 @@ class ModelExplainer:
         
         input_data = input_data.to(self.device)
         
-        # 预测（获取原始概率）
-        with torch.no_grad():
-            output = self.model(input_data)
-            raw_probability = float(output.cpu().numpy()[0, 0])
-            activations = self.model.get_activations()
+        # 预测（获取原始概率）- 临时禁用 cudnn 避免兼容性问题
+        cudnn_was_enabled = torch.backends.cudnn.enabled
+        if torch.cuda.is_available():
+            torch.backends.cudnn.enabled = False
+        
+        try:
+            with torch.no_grad():
+                output = self.model(input_data)
+                raw_probability = float(output.cpu().numpy()[0, 0])
+                activations = self.model.get_activations()
+        finally:
+            # 恢复 cudnn 设置
+            if torch.cuda.is_available():
+                torch.backends.cudnn.enabled = cudnn_was_enabled
 
         # 应用训练时记录的方向/阈值/温度校准；若缺失则即时校准（兼容旧模型）
         need_flip = bool(self.metrics.get('need_flip', False))
@@ -128,17 +137,24 @@ class ModelExplainer:
                 batch_size = self.config.get('batch_size', 32)
                 train_loader, val_loader, test_loader = create_data_loaders(features, labels, seq_len, batch_size)
 
-                # 收集概率与标签
+                # 收集概率与标签（临时禁用 cudnn）
                 all_probs, all_labels = [], []
-                with torch.no_grad():
-                    for loader in [train_loader, val_loader, test_loader]:
-                        for Xb, yb in loader:
-                            Xb = Xb.to(self.device)
-                            out = self.model(Xb).squeeze()
-                            probs = out.detach().cpu().numpy()
-                            probs = probs.ravel().tolist() if hasattr(probs, 'ravel') else [float(probs)]
-                            all_probs.extend(probs)
-                            all_labels.extend(yb.numpy().tolist())
+                _cudnn_was_enabled = torch.backends.cudnn.enabled
+                if torch.cuda.is_available():
+                    torch.backends.cudnn.enabled = False
+                try:
+                    with torch.no_grad():
+                        for loader in [train_loader, val_loader, test_loader]:
+                            for Xb, yb in loader:
+                                Xb = Xb.to(self.device)
+                                out = self.model(Xb).squeeze()
+                                probs = out.detach().cpu().numpy()
+                                probs = probs.ravel().tolist() if hasattr(probs, 'ravel') else [float(probs)]
+                                all_probs.extend(probs)
+                                all_labels.extend(yb.numpy().tolist())
+                finally:
+                    if torch.cuda.is_available():
+                        torch.backends.cudnn.enabled = _cudnn_was_enabled
 
                 # 方向判定
                 import numpy as _np

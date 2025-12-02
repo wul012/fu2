@@ -65,13 +65,51 @@ def train_lstm(request):
             'ret_lags': user_config.get('ret_lags', [1, 3, 5, 10, 20]),  # 中长期滞后
             'ret_ma_windows': user_config.get('ret_ma_windows', [10, 20, 60]),  # 中长期均线
             'use_technical_indicators': user_config.get('use_technical_indicators', True),
-            'model_type': user_config.get('model_type', 'attention_lstm')
+            'model_type': user_config.get('model_type', 'attention_lstm'),
+            'ensemble_runs': user_config.get('ensemble_runs', 1)  # 集成训练次数
         }
         
-        logger.info(f"开始训练 LSTM: {target_symbol}")
+        ensemble_runs = config.get('ensemble_runs', 1)
+        logger.info(f"开始训练 LSTM: {target_symbol}, 集成次数: {ensemble_runs}")
         
-        # 训练
-        result = train_lstm_pipeline(config)
+        # 集成训练：多次训练取最优
+        best_result = None
+        best_f1 = -1
+        all_model_paths = []  # 记录所有模型路径
+        
+        for run in range(ensemble_runs):
+            if ensemble_runs > 1:
+                logger.info(f"集成训练 {run + 1}/{ensemble_runs}")
+            
+            # v5 风格：流水线不接收 seed，保持核心训练逻辑一致
+            result = train_lstm_pipeline(config)
+            
+            # 记录模型路径
+            model_path = result.get('model_path')
+            if model_path:
+                all_model_paths.append(model_path)
+            
+            # 获取 F1 分数
+            f1 = result.get('metrics', {}).get('f1', 0)
+            
+            if f1 > best_f1:
+                best_f1 = f1
+                best_result = result
+                logger.info(f"新的最佳模型: F1={f1:.4f}")
+        
+        # 删除非最优模型
+        if ensemble_runs > 1 and best_result:
+            best_path = best_result.get('model_path')
+            for path in all_model_paths:
+                if path and path != best_path and os.path.exists(path):
+                    try:
+                        os.remove(path)
+                        logger.info(f"删除非最优模型: {path}")
+                    except Exception as e:
+                        logger.warning(f"删除模型失败: {e}")
+            logger.info(f"集成训练完成，最佳 F1: {best_f1:.4f}")
+        
+        result = best_result
         
         return Response(result, status=status.HTTP_201_CREATED)
     

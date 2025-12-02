@@ -30,7 +30,9 @@ const trainForm = reactive({
     horizon: 10,       // 预测2周后，适合趋势交易
     label_threshold: 0.01,  // 只预测1%以上波动，过滤噪音
     model_type: 'attention_lstm',
-    use_technical_indicators: true
+    use_technical_indicators: true,
+    data_years: 10,    // 训练数据年限
+    ensemble_runs: 3   // 集成训练次数
   }
 })
 
@@ -41,6 +43,21 @@ const symbolOptions = [
   { value: 'GC=F', label: '黄金期货' },
   { value: 'CL=F', label: '原油期货' },
   { value: 'EURUSD=X', label: '欧元/美元' }
+]
+
+// 数据年限选项
+const dataYearsOptions = [
+  { value: 3, label: '3年 (2022-至今)' },
+  { value: 5, label: '5年 (2020-至今)' },
+  { value: 7, label: '7年 (2018-至今)' },
+  { value: 10, label: '10年 (全部数据)' }
+]
+
+// 集成训练次数选项
+const ensembleOptions = [
+  { value: 1, label: '1次 (快速)' },
+  { value: 2, label: '2次 (折中)' },
+  { value: 3, label: '3次 (推荐)' }
 ]
 
 // 每种目标符号的最佳特征组合（基于市场相关性分析）
@@ -92,10 +109,16 @@ const handleTrain = async () => {
   training.value = true
   
   try {
+    // 根据 data_years 计算起始日期
+    const years = trainForm.config.data_years || 10
+    const startDate = new Date()
+    startDate.setFullYear(startDate.getFullYear() - years)
+    const startDateStr = startDate.toISOString().slice(0, 10)
+    
     // 确保配置值有效
     const config = {
       ...trainForm.config,
-      start_date: trainForm.config.start_date || '2022-01-01'
+      start_date: startDateStr
     }
     
     const res = await axios.post(`${API_BASE}/train/`, {
@@ -800,6 +823,28 @@ onBeforeUnmount(() => {
                 <el-radio label="lstm">LSTM</el-radio>
                 <el-radio label="attention_lstm">Attention</el-radio>
               </el-radio-group>
+            </el-form-item>
+
+            <el-form-item label="训练数据">
+              <el-select v-model="trainForm.config.data_years" size="small" style="width: 100%;">
+                <el-option
+                  v-for="opt in dataYearsOptions"
+                  :key="opt.value"
+                  :label="opt.label"
+                  :value="opt.value"
+                />
+              </el-select>
+            </el-form-item>
+
+            <el-form-item label="集成训练">
+              <el-select v-model="trainForm.config.ensemble_runs" size="small" style="width: 100%;">
+                <el-option
+                  v-for="opt in ensembleOptions"
+                  :key="opt.value"
+                  :label="opt.label"
+                  :value="opt.value"
+                />
+              </el-select>
             </el-form-item>
 
             <el-form-item>

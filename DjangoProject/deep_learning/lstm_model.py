@@ -56,19 +56,8 @@ class LSTMPredictor(nn.Module):
         self._register_hooks()
     
     def _register_hooks(self):
-        """注册钩子以捕获中间层激活值"""
-        def get_activation(name):
-            def hook(module, input, output):
-                if isinstance(output, tuple):
-                    self._activations[name] = output[0].detach()
-                else:
-                    self._activations[name] = output.detach()
-            return hook
-        
-        self.lstm.register_forward_hook(get_activation('lstm'))
-        for i, layer in enumerate(self.fc):
-            if isinstance(layer, nn.Linear):
-                layer.register_forward_hook(get_activation(f'fc_{i}'))
+        """兼容性方法 - 不再使用 hook（cudnn 不兼容）"""
+        pass
     
     def forward(self, x):
         """
@@ -83,13 +72,20 @@ class LSTMPredictor(nn.Module):
         # LSTM 编码
         lstm_out, (h_n, c_n) = self.lstm(x)
         
+        # 手动保存激活值（避免使用 hook）
+        self._activations['lstm'] = lstm_out.detach()
+        
         # 取最后一个时间步的输出
         last_output = lstm_out[:, -1, :]
         
-        # 全连接分类
-        out = self.fc(last_output)
+        # 全连接分类 - 逐层执行以保存激活
+        current = last_output
+        for i, layer in enumerate(self.fc):
+            current = layer(current)
+            if isinstance(layer, nn.Linear):
+                self._activations[f'fc_{i}'] = current.detach()
         
-        return out
+        return current
     
     def get_activations(self):
         """获取最近一次前向传播的中间激活值"""
@@ -168,19 +164,8 @@ class AttentionLSTM(nn.Module):
         self._register_hooks()
     
     def _register_hooks(self):
-        """注册钩子以捕获中间层激活值（与LSTMPredictor兼容）"""
-        def get_activation(name):
-            def hook(module, input, output):
-                if isinstance(output, tuple):
-                    self._activations[name] = output[0].detach()
-                else:
-                    self._activations[name] = output.detach()
-            return hook
-        
-        self.lstm.register_forward_hook(get_activation('lstm'))
-        for i, layer in enumerate(self.fc):
-            if isinstance(layer, nn.Linear):
-                layer.register_forward_hook(get_activation(f'fc_{i}'))
+        """兼容性方法 - 不再使用 hook（cudnn 不兼容）"""
+        pass
     
     def forward(self, x):
         # 输入投影
@@ -189,6 +174,9 @@ class AttentionLSTM(nn.Module):
         # LSTM 编码
         lstm_out, _ = self.lstm(x)  # (batch, seq_len, hidden)
         lstm_out = self.layer_norm1(lstm_out)
+        
+        # 手动保存激活值
+        self._activations['lstm'] = lstm_out.detach()
         
         # 自注意力（查询=键=值=LSTM输出）
         attn_out, attn_weights = self.attention(
@@ -204,10 +192,14 @@ class AttentionLSTM(nn.Module):
         # 取最后时间步
         context = context[:, -1, :]  # (batch, hidden)
         
-        # 分类
-        out = self.fc(context)
+        # 分类 - 逐层执行以保存激活
+        current = context
+        for i, layer in enumerate(self.fc):
+            current = layer(current)
+            if isinstance(layer, nn.Linear):
+                self._activations[f'fc_{i}'] = current.detach()
         
-        return out
+        return current
     
     def get_attention_weights(self):
         """获取注意力权重（用于可视化）"""
