@@ -15,21 +15,21 @@ const selectedModel = ref(null)
 const explainResult = ref(null)
 const trainingHistory = ref(null)  // 保存训练历史用于显示曲线
 
-// 训练配置 - 优化后的稳定配置
+// 训练配置 - 投资者视角优化
 const trainForm = reactive({
   symbols: ['USDCNY=X', 'DX-Y.NYB', 'GC=F'],
   target_symbol: 'USDCNY=X',
   config: {
-    seq_len: 10,       // 短序列减少过拟合
-    hidden_size: 32,   // 小模型更稳定
+    seq_len: 40,       // 看2个月历史，捕捉中期趋势
+    hidden_size: 32,   // 简单模型避免学噪音
     num_layers: 1,     // 单层足够
     dropout: 0.3,
     epochs: 200,
     learning_rate: 0.001,
     batch_size: 32,
-    horizon: 5,        // 预测5天后更稳定
-    label_threshold: 0.005,  // 只预测0.5%以上的波动
-    model_type: 'lstm',  // 简单LSTM更稳定
+    horizon: 10,       // 预测2周后，适合趋势交易
+    label_threshold: 0.01,  // 只预测1%以上波动，过滤噪音
+    model_type: 'lstm',
     use_technical_indicators: true
   }
 })

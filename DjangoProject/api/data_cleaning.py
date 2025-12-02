@@ -340,16 +340,24 @@ def get_clean_data(symbol: str, days: int = 180) -> pd.DataFrame:
     
     if df.empty:
         logger.warning(f"No data for {symbol}, trying yfinance...")
-        # 尝试从 yfinance 获取
+        # 尝试从 yfinance 在线获取
         try:
             import yfinance as yf
             end_date = datetime.now()
             start_date = end_date - timedelta(days=days + 30)  # 多获取一些数据
             
-            ticker = yf.Ticker(symbol)
-            df = ticker.history(start=start_date, end=end_date)
+            # 使用 yf.download 更稳定，支持长期数据
+            df = yf.download(
+                symbol, 
+                start=start_date.strftime('%Y-%m-%d'), 
+                end=end_date.strftime('%Y-%m-%d'),
+                progress=False
+            )
             
             if not df.empty:
+                # 处理 MultiIndex 列（新版 yfinance 格式）
+                if isinstance(df.columns, pd.MultiIndex):
+                    df.columns = df.columns.get_level_values(0)
                 logger.info(f"Fetched {len(df)} rows from yfinance for {symbol}")
                 return df
         except Exception as e:

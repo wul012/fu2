@@ -942,7 +942,7 @@ def run_monte_carlo_api(request):
         history_days = data.get('history_days', 756)
         simulations = data.get('simulations', 1000)
         threshold = data.get('threshold', 0.005)
-        start_date = data.get('start_date', '2020-01-01')
+        start_date = data.get('start_date', '2015-01-01')
         
         result = run_monte_carlo(
             symbol,

@@ -15,7 +15,7 @@ const monteCarloResult = ref(null)
 const backtestForm = reactive({
   symbol: 'USDCNY=X',
   strategy: 'ma_cross',
-  days: 365,  // 默认1年回测
+  days: 756,  // 默认3年回测
   params: {
     short_window: 5,
     long_window: 20,
@@ -29,11 +29,11 @@ const backtestForm = reactive({
 
 const monteCarloForm = reactive({
   symbol: 'USDCNY=X',
-  days: 5,
-  historyDays: 756,  // 历史数据天数（用于计算波动率）
+  days: 10,  // 预测2周，与AI一致
+  historyDays: 2520,  // 历史数据天数（默认10年）
   simulations: 1000,
-  threshold: 0.005,
-  startDate: '2020-01-01'
+  threshold: 0.01,  // 阈值1%，过滤小波动
+  startDate: '2015-01-01'
 })
 
 // 符号选项
@@ -492,7 +492,7 @@ onBeforeUnmount(() => {
             </el-form-item>
 
             <el-form-item label="回测天数">
-              <el-slider v-model="backtestForm.days" :min="30" :max="365" show-input />
+              <el-slider v-model="backtestForm.days" :min="30" :max="756" show-input />
             </el-form-item>
 
             <!-- 策略参数 -->
@@ -571,6 +571,7 @@ onBeforeUnmount(() => {
                 <el-option :value="504" label="2年 (504天)" />
                 <el-option :value="756" label="3年 (756天)" />
                 <el-option :value="1260" label="5年 (1260天)" />
+                <el-option :value="2520" label="10年 (2520天)" />
               </el-select>
             </el-form-item>
 

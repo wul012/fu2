@@ -405,3 +405,15 @@
 - samples: train 816, test 205
 - metrics: R2 0.9404375896180337, RMSE 0.015276563918739942, MAE 0.01156091309865112
 
+## 2025-12-02 02:43:25
+- task: classification
+- model: direction_logreg_calibrated
+- target: USDCNY=X
+- horizon: 1
+- label_threshold: 0.0015
+- C: 0.1
+- decision_threshold: 0.45
+- features: 10
+- samples: train 763, val 163, test 164
+- metrics: Acc 0.6707, Rec 0.8000, F1 0.6897, BalAcc 0.6809
+
