@@ -219,7 +219,7 @@ const selectModel = async (model) => {
     } catch (e) { console.warn('渲染重要性图失败:', e) }
     
     try {
-      startParticleAnimation(res.data.particle_flow)
+      startParticleAnimation(res.data.particle_flow, res.data.prediction)
     } catch (e) { console.warn('启动粒子动画失败:', e) }
     
   } catch (error) {
@@ -494,7 +494,7 @@ const renderImportanceChart = (importance) => {
 }
 
 // 粒子动画
-const startParticleAnimation = (flowData) => {
+const startParticleAnimation = (flowData, prediction) => {
   if (!particleCanvasRef.value || !flowData) return
 
   const canvas = particleCanvasRef.value
@@ -520,8 +520,18 @@ const startParticleAnimation = (flowData) => {
     pathIndex: 0
   }))
 
-  const prediction = explainResult.value?.prediction
-  const isUp = prediction?.direction === 'up'
+  // 使用传入的预测信息
+  const dir = prediction?.direction || 'neutral'
+  const isUp = dir === 'up'
+  const isDown = dir === 'down'
+  const isNeutral = dir === 'neutral'
+  
+  // 获取主概率强度 (0.33-1.0 范围，归一化到 0-1)
+  const mainProb = isUp ? (prediction?.up_prob || 0.5) 
+                 : isDown ? (prediction?.down_prob || 0.5)
+                 : (prediction?.neutral_prob || 0.5)
+  // 强度：概率越高，收敛越紧密；0.33是最低（三等分），1.0是最高
+  const intensity = Math.min(1, Math.max(0, (mainProb - 0.33) / 0.67))
 
   // 动画循环
   const animate = () => {
@@ -543,14 +553,37 @@ const startParticleAnimation = (flowData) => {
       ctx.stroke()
     }
 
-    // 绘制网络层指示
-    const layers = ['输入', 'LSTM', 'Dense', '输出']
+    // 根据模型类型动态显示网络层
+    const modelType = explainResult.value?.model_info?.metrics?.model_type || 
+                      selectedModel.value?.config?.model_type || 'attention_lstm'
+    const featureCount = explainResult.value?.model_info?.feature_count || 42
+    const isAttention = modelType === 'attention_lstm'
+    
+    const layers = isAttention 
+      ? [`输入(${featureCount})`, 'LSTM', 'Attention', 'Dense', '输出']
+      : [`输入(${featureCount})`, 'LSTM', 'Dense', '输出']
+    
+    const layerCount = layers.length
+    
     ctx.fillStyle = '#94a3b8'
     ctx.font = '12px sans-serif'
     ctx.textAlign = 'center'
     layers.forEach((layer, i) => {
-      const x = (i + 0.5) * (width / 4)
+      const x = (i + 0.5) * (width / layerCount)
       ctx.fillText(layer, x, 20)
+      
+      // 绘制层分隔线
+      if (i < layers.length - 1) {
+        const lineX = (i + 1) * (width / layerCount)
+        ctx.strokeStyle = 'rgba(102, 126, 234, 0.3)'
+        ctx.lineWidth = 1
+        ctx.setLineDash([5, 5])
+        ctx.beginPath()
+        ctx.moveTo(lineX, 30)
+        ctx.lineTo(lineX, height - 10)
+        ctx.stroke()
+        ctx.setLineDash([])
+      }
     })
 
     // 绘制决策区域
@@ -592,31 +625,76 @@ const startParticleAnimation = (flowData) => {
       const pathProgress = particle.progress
       const x = pathProgress * (width - 80) + 40
       
-      // Y 位置：开始随机，结束时收敛到目标
+      // Y 位置：从起点渐进到目标
       const startY = height * (0.3 + particle.id % 10 * 0.04)
-      const targetY = isUp ? upY : downY
-      let y
+      const centerY = height * 0.5  // 中间位置
+      const targetY = isUp ? upY : (isDown ? downY : centerY)
       
-      if (pathProgress < 0.7) {
-        // 前 70%：波动前进
-        y = startY + Math.sin(pathProgress * Math.PI * 4 + particle.id) * 30
-      } else {
-        // 后 30%：收敛到目标
-        const t = (pathProgress - 0.7) / 0.3
-        y = startY + Math.sin(pathProgress * Math.PI * 4 + particle.id) * 30 * (1 - t) + targetY * t
+      // 全程渐进移动：使用 easeInOut 曲线
+      const easeProgress = pathProgress < 0.5 
+        ? 2 * pathProgress * pathProgress 
+        : 1 - Math.pow(-2 * pathProgress + 2, 2) / 2
+      
+      // 基础 Y 位置：从 startY 渐变到 targetY
+      const baseY = startY + (targetY - startY) * easeProgress
+      
+      // 添加波动效果（随着进度和概率强度减弱）
+      // intensity 高时波动小（收敛紧密），intensity 低时波动大（分散）
+      const baseAmplitude = 40 * (1 - intensity * 0.6)  // 高概率时幅度减小40%
+      const waveAmplitude = baseAmplitude * (1 - pathProgress * 0.8)
+      const wave = Math.sin(pathProgress * Math.PI * 4 + particle.id) * waveAmplitude
+      
+      // Attention 模型：在中间层有聚焦效果
+      const attentionPhase = isAttention && pathProgress > 0.3 && pathProgress < 0.5
+      const convergeFactor = attentionPhase ? 0.5 : 1.0
+      
+      let y = baseY + wave * convergeFactor
+      
+      // Attention 层额外聚焦到中心
+      if (attentionPhase) {
+        const focusT = (pathProgress - 0.3) / 0.2
+        y = y * (1 - focusT * 0.2) + centerY * focusT * 0.2
       }
 
-      // 颜色渐变（红涨绿跌）
+      // 颜色渐变：涨→红，中→黄，跌→绿
       const colorProgress = pathProgress
-      const r = Math.floor(100 + colorProgress * (isUp ? 139 : -66))   // 涨→红，跌→绿
-      const g = Math.floor(102 + colorProgress * (isUp ? -34 : 95))
-      const b = Math.floor(241 + colorProgress * (isUp ? -173 : -147))
+      let r, g, b
+      if (isUp) {
+        // 看涨：紫色 → 红色
+        r = Math.floor(100 + colorProgress * 155)   // 100 → 255
+        g = Math.floor(102 + colorProgress * (-34)) // 102 → 68
+        b = Math.floor(241 + colorProgress * (-173)) // 241 → 68
+      } else if (isDown) {
+        // 看跌：紫色 → 绿色
+        r = Math.floor(100 + colorProgress * (-66))  // 100 → 34
+        g = Math.floor(102 + colorProgress * 95)     // 102 → 197
+        b = Math.floor(241 + colorProgress * (-147)) // 241 → 94
+      } else {
+        // 中立：紫色 → 橙黄色
+        r = Math.floor(100 + colorProgress * 155)    // 100 → 255
+        g = Math.floor(102 + colorProgress * 83)     // 102 → 185
+        b = Math.floor(241 + colorProgress * (-191)) // 241 → 50
+      }
+      
+      // 粒子效果：根据概率强度调整大小和透明度
+      const intensityBoost = 1 + intensity * 0.5  // 高概率时粒子增大50%
+      const baseAlpha = 0.6 + intensity * 0.3     // 高概率时更不透明
+      const particleAlpha = attentionPhase ? 1.0 : baseAlpha
+      const particleSize = (attentionPhase ? particle.size * 1.3 : particle.size) * intensityBoost
 
       // 绘制粒子
       ctx.beginPath()
-      ctx.arc(x, y, particle.size, 0, Math.PI * 2)
-      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.8)`
+      ctx.arc(x, y, particleSize, 0, Math.PI * 2)
+      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${particleAlpha})`
       ctx.fill()
+      
+      // Attention 层光晕
+      if (attentionPhase) {
+        ctx.beginPath()
+        ctx.arc(x, y, particleSize * 2, 0, Math.PI * 2)
+        ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.2)`
+        ctx.fill()
+      }
 
       // 拖尾效果
       ctx.beginPath()
@@ -766,86 +844,96 @@ onBeforeUnmount(() => {
           </h3>
           
           <el-form label-position="top" size="small">
-            <el-form-item label="目标符号">
-              <el-select v-model="trainForm.target_symbol" style="width: 100%">
-                <el-option
-                  v-for="opt in symbolOptions"
-                  :key="opt.value"
-                  :label="opt.label"
-                  :value="opt.value"
-                />
-              </el-select>
-            </el-form-item>
+            <!-- 目标符号 + 特征符号 并排 -->
+            <el-row :gutter="8">
+              <el-col :span="10">
+                <el-form-item label="目标">
+                  <el-select v-model="trainForm.target_symbol" style="width: 100%">
+                    <el-option
+                      v-for="opt in symbolOptions"
+                      :key="opt.value"
+                      :label="opt.label"
+                      :value="opt.value"
+                    />
+                  </el-select>
+                </el-form-item>
+              </el-col>
+              <el-col :span="14">
+                <el-form-item label="特征" class="feature-select">
+                  <el-select v-model="trainForm.symbols" multiple collapse-tags collapse-tags-tooltip :max-collapse-tags="0" style="width: 100%;">
+                    <el-option
+                      v-for="opt in symbolOptions"
+                      :key="opt.value"
+                      :label="opt.label"
+                      :value="opt.value"
+                    />
+                  </el-select>
+                </el-form-item>
+              </el-col>
+            </el-row>
 
-            <el-form-item label="特征符号">
-              <el-select v-model="trainForm.symbols" multiple collapse-tags style="width: 100%">
-                <el-option
-                  v-for="opt in symbolOptions"
-                  :key="opt.value"
-                  :label="opt.label"
-                  :value="opt.value"
-                />
-              </el-select>
-            </el-form-item>
-
-            <el-row :gutter="10">
-              <el-col :span="12">
+            <el-row :gutter="5">
+              <el-col :span="8">
                 <el-form-item label="序列长度">
-                  <el-input-number v-model="trainForm.config.seq_len" :min="5" :max="50" size="small" style="width: 100%" />
+                  <el-input-number v-model="trainForm.config.seq_len" :min="5" :max="50" size="small" style="width: 100%" class="compact-input" />
                 </el-form-item>
               </el-col>
-              <el-col :span="12">
+              <el-col :span="8">
                 <el-form-item label="隐藏层">
-                  <el-input-number v-model="trainForm.config.hidden_size" :min="16" :max="256" :step="16" size="small" style="width: 100%" />
+                  <el-input-number v-model="trainForm.config.hidden_size" :min="16" :max="256" :step="16" size="small" style="width: 100%" class="compact-input" />
                 </el-form-item>
               </el-col>
-            </el-row>
-
-            <el-row :gutter="10">
-              <el-col :span="12">
+              <el-col :span="8">
                 <el-form-item label="LSTM层数">
-                  <el-input-number v-model="trainForm.config.num_layers" :min="1" :max="4" size="small" style="width: 100%" />
-                </el-form-item>
-              </el-col>
-              <el-col :span="12">
-                <el-form-item label="训练轮数">
-                  <el-input-number v-model="trainForm.config.epochs" :min="10" :max="500" :step="10" size="small" style="width: 100%" />
+                  <el-input-number v-model="trainForm.config.num_layers" :min="1" :max="4" size="small" style="width: 100%" class="compact-input" />
                 </el-form-item>
               </el-col>
             </el-row>
 
-            <el-form-item label="预测周期 (天)">
-              <el-slider v-model="trainForm.config.horizon" :min="1" :max="30" show-input size="small" />
-            </el-form-item>
+            <el-row :gutter="5">
+              <el-col :span="8">
+                <el-form-item label="训练轮数">
+                  <el-input-number v-model="trainForm.config.epochs" :min="10" :max="500" :step="10" size="small" style="width: 100%" class="compact-input" />
+                </el-form-item>
+              </el-col>
+              <el-col :span="8">
+                <el-form-item label="预测天数">
+                  <el-input-number v-model="trainForm.config.horizon" :min="1" :max="30" size="small" style="width: 100%" class="compact-input" />
+                </el-form-item>
+              </el-col>
+              <el-col :span="8">
+                <el-form-item label="模型类型">
+                   <el-select v-model="trainForm.config.model_type" size="small" style="width: 100%">
+                    <el-option label="LSTM" value="lstm" />
+                    <el-option label="Attention" value="attention_lstm" />
+                  </el-select>
+                </el-form-item>
+              </el-col>
+            </el-row>
 
-            <el-form-item label="模型类型">
-              <el-radio-group v-model="trainForm.config.model_type" size="small">
-                <el-radio label="lstm">LSTM</el-radio>
-                <el-radio label="attention_lstm">Attention</el-radio>
-              </el-radio-group>
-            </el-form-item>
-
-            <el-form-item label="训练数据">
-              <el-select v-model="trainForm.config.data_years" size="small" style="width: 100%;">
-                <el-option
-                  v-for="opt in dataYearsOptions"
-                  :key="opt.value"
-                  :label="opt.label"
-                  :value="opt.value"
-                />
-              </el-select>
-            </el-form-item>
-
-            <el-form-item label="集成训练">
-              <el-select v-model="trainForm.config.ensemble_runs" size="small" style="width: 100%;">
-                <el-option
-                  v-for="opt in ensembleOptions"
-                  :key="opt.value"
-                  :label="opt.label"
-                  :value="opt.value"
-                />
-              </el-select>
-            </el-form-item>
+            <!-- 训练数据 + 集成训练 并排 -->
+            <div class="form-row">
+              <el-form-item label="训练数据" style="flex: 1;">
+                <el-select v-model="trainForm.config.data_years" size="small" style="width: 100%;">
+                  <el-option
+                    v-for="opt in dataYearsOptions"
+                    :key="opt.value"
+                    :label="opt.label"
+                    :value="opt.value"
+                  />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="集成" style="flex: 1;">
+                <el-select v-model="trainForm.config.ensemble_runs" size="small" style="width: 100%;">
+                  <el-option
+                    v-for="opt in ensembleOptions"
+                    :key="opt.value"
+                    :label="opt.label"
+                    :value="opt.value"
+                  />
+                </el-select>
+              </el-form-item>
+            </div>
 
             <el-form-item>
               <el-checkbox v-model="trainForm.config.use_technical_indicators">
@@ -853,7 +941,7 @@ onBeforeUnmount(() => {
               </el-checkbox>
             </el-form-item>
 
-            <el-button type="primary" @click="handleTrain" :loading="training" style="width: 100%; margin-top: 10px;">
+            <el-button type="primary" @click="handleTrain" :loading="training" size="small" style="width: 100%; margin-top: 1px; height: 20px;">
               <el-icon v-if="!training"><VideoPlay /></el-icon>
               {{ training ? '训练中...' : '开始训练' }}
             </el-button>
@@ -1024,10 +1112,10 @@ onBeforeUnmount(() => {
 }
 
 .left-panel {
-  width: 320px;
+  width: 280px;
   display: flex;
   flex-direction: column;
-  gap: 15px;
+  gap: 8px;
   min-height: 0;
 }
 
@@ -1045,6 +1133,11 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 
+.form-row {
+  display: flex;
+  gap: 10px;
+}
+
 .right-panel {
   flex: 1;
   display: flex;
@@ -1054,20 +1147,20 @@ onBeforeUnmount(() => {
 
 .panel-card {
   background: rgba(30, 41, 59, 0.8);
-  border-radius: 12px;
-  padding: 16px;
+  border-radius: 10px;
+  padding: 10px;
   border: 1px solid rgba(148, 163, 184, 0.1);
   flex-shrink: 0; /* 训练配置区域不收缩 */
 }
 
 .panel-title {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   color: #e2e8f0;
-  margin: 0 0 15px;
+  margin: 0 0 6px;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .visualization-card {
@@ -1304,14 +1397,17 @@ onBeforeUnmount(() => {
   font-size: 13px;
 }
 
-/* Element Plus 样式覆盖 */
+/* Element Plus 样式覆盖 - 超紧凑布局 */
 :deep(.el-form-item) {
-  margin-bottom: 12px;
+  margin-bottom: 4px;
 }
 
 :deep(.el-form-item__label) {
+  padding-bottom: 0 !important;
+  margin-bottom: 2px !important;
+  line-height: 1.2 !important;
   color: #e2e8f0 !important;
-  font-size: 13px !important;
+  font-size: 12px !important;
   font-weight: 500 !important;
 }
 
@@ -1322,8 +1418,67 @@ onBeforeUnmount(() => {
   border-color: rgba(71, 85, 105, 0.5) !important;
 }
 
-:deep(.el-input__inner) {
-  color: #e2e8f0 !important;
+/* 特征选择框单行显示 */
+.feature-select :deep(.el-select__wrapper) {
+  flex-wrap: nowrap !important;
+}
+.feature-select :deep(.el-select__selection) {
+  flex-wrap: nowrap !important;
+  overflow: hidden !important;
+}
+.feature-select :deep(.el-tag) {
+  max-width: 50px !important;
+}
+.feature-select :deep(.el-tag .el-tag__content) {
+  max-width: 20px !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+/* 输入框美化 */
+.compact-input :deep(.el-input__wrapper) {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+  box-shadow: none !important;
+  background: rgba(255, 255, 255, 0.1) !important;
+  border: 1px solid rgba(255, 255, 255, 0.2) !important;
+  height: 22px !important;
+  line-height: 22px !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+}
+.compact-input :deep(.el-input-number__decrease),
+.compact-input :deep(.el-input-number__increase) {
+  background: rgba(255, 255, 255, 0.9) !important;
+  border-color: transparent !important;
+  color: #1e293b !important;
+  width: 20px !important;
+  height: 20px !important;
+  line-height: 20px !important;
+  top: 1px !important;
+  font-weight: bold !important;
+  font-size: 11px !important;
+}
+.compact-input :deep(.el-input-number__decrease) {
+  left: 1px !important;
+  border-radius: 2px !important;
+}
+.compact-input :deep(.el-input-number__increase) {
+  right: 1px !important;
+  border-radius: 2px !important;
+}
+.compact-input :deep(.el-input-number__decrease:hover),
+.compact-input :deep(.el-input-number__increase:hover) {
+  color: #667eea !important;
+  background: #ffffff !important;
+}
+.compact-input :deep(.el-input__inner) {
+  text-align: center !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  color: #ffffff !important;
+  height: 22px !important;
+  line-height: 22px !important;
 }
 
 :deep(.el-select__placeholder),
