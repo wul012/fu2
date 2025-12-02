@@ -200,12 +200,43 @@ class ModelExplainer:
             input_data, activations, probability
         )
         
+        # 计算三分类概率（上涨/下跌/中性）
+        # 使用置信度来判断中性区域
+        confidence = abs(probability - 0.5) * 2  # 0-1之间
+        
+        # 中性阈值：置信度低于40%认为是中性
+        neutral_threshold = 0.4
+        
+        if confidence < neutral_threshold:
+            # 低置信度 → 中性占主导
+            neutral_prob = 1.0 - confidence / neutral_threshold * 0.5  # 中性概率 50%-100%
+            remaining = 1.0 - neutral_prob
+            up_prob = remaining * probability
+            down_prob = remaining * (1 - probability)
+        else:
+            # 高置信度 → 明确涨跌
+            neutral_prob = 0.2 * (1 - (confidence - neutral_threshold) / (1 - neutral_threshold))  # 中性概率 0%-20%
+            remaining = 1.0 - neutral_prob
+            up_prob = remaining * probability
+            down_prob = remaining * (1 - probability)
+        
+        # 确定方向
+        if neutral_prob > max(up_prob, down_prob):
+            direction = 'neutral'
+        elif up_prob > down_prob:
+            direction = 'up'
+        else:
+            direction = 'down'
+        
         return {
             'prediction': {
                 'probability': probability,
-                'direction': 'up' if probability >= 0.5 else 'down',
-                'confidence': abs(probability - 0.5) * 2,
-                'threshold': 0.5,  # 经过偏置/温度校准后统一使用0.5阈值
+                'up_prob': up_prob,
+                'down_prob': down_prob,
+                'neutral_prob': neutral_prob,
+                'direction': direction,
+                'confidence': confidence,
+                'threshold': 0.5,
                 'calibrated': bool(need_flip or abs(bias_shift) > 0 or abs(temperature - 1.0) > 1e-6)
             },
             'feature_importance': feature_importance,

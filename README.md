@@ -17,7 +17,8 @@
 - ✅ **AI智能助手**: Claude Sonnet 4.5 API 集成，支持多轮对话
 - ✅ **相关性分析**: 实时计算与可视化
 - ✅ **机器学习**: sklearn 回归模型训练与预测
-- ✅ **深度学习**: LSTM/GRU 时序预测 + 可解释性分析
+- ✅ **深度学习**: LSTM/Attention 时序预测 + 可解释性分析
+- ✅ **策略回测**: 均线交叉策略 + GARCH 蒙特卡洛模拟
 - ✅ **数据导出**: CSV/Excel/PDF 多格式导出
 
 ## 🏗️ 技术架构
@@ -26,7 +27,8 @@
 - **框架**: Django 5.2.8 + DRF 3.16
 - **数据库**: MySQL 8.0 (PyMySQL)
 - **数据处理**: pandas, numpy, scikit-learn, statsmodels
-- **深度学习**: PyTorch (LSTM/GRU)
+- **深度学习**: PyTorch (LSTM/Attention)
+- **波动率建模**: arch (GARCH)
 - **AI 集成**: Anthropic Claude API (Sonnet 4.5)
 - **数据源**: yfinance, World Bank API
 - **任务调度**: APScheduler
@@ -108,6 +110,8 @@ npm run dev
 | `/api/ml/predict/` | POST | ML预测 | ✅ |
 | `/api/dl/train/` | POST | 深度学习训练 | ✅ |
 | `/api/dl/explain/` | POST | 模型可解释性 | ✅ |
+| `/api/backtest/` | POST | 策略回测 | ✅ |
+| `/api/monte-carlo/` | POST | 蒙特卡洛模拟 | ✅ |
 
 完整文档: [DjangoProject/API_DOCUMENTATION.md](./DjangoProject/API_DOCUMENTATION.md)
 
@@ -121,10 +125,11 @@ fu2/
 │   │   ├── views.py       # API 视图
 │   │   ├── ai_analysis.py # Claude AI 集成
 │   │   ├── collectors.py  # 数据采集
+│   │   ├── backtest.py    # 策略回测 + 蒙特卡洛
 │   │   └── urls.py        # 路由配置
 │   ├── deep_learning/     # 深度学习模块
-│   │   ├── models.py      # LSTM/GRU 模型
-│   │   ├── trainer.py     # 训练器
+│   │   ├── models.py      # LSTM/Attention 模型
+│   │   ├── trainer.py     # 训练器（集成学习）
 │   │   ├── explainer.py   # 可解释性分析
 │   │   └── views.py       # DL API 视图
 │   ├── ai_chat_logs/      # AI对话记录 (Markdown)
@@ -139,7 +144,8 @@ fu2/
 │   │   │   ├── DataCollect.vue    # 数据采集
 │   │   │   ├── Visualization.vue  # 数据可视化
 │   │   │   ├── DataCube.vue       # 3D数据魔方 + AI助手
-│   │   │   ├── Neural.vue         # AI决策流可视化
+│   │   │   ├── DecisionFlow.vue   # AI决策流（LSTM/Attention）
+│   │   │   ├── Backtest.vue       # 策略回测 + 蒙特卡洛
 │   │   │   ├── Analysis.vue       # 相关性分析
 │   │   │   ├── Models.vue         # 模型训练
 │   │   │   └── Export.vue         # 数据导出
@@ -303,9 +309,15 @@ MIT License
 
 ---
 
-**当前版本**: v0.5.0  
-**最后更新**: 2025-11-26  
-**状态**: ✅ 后端完成 | ✅ 前端完成 | ✅ AI集成 | ✅ ML/DL模块
+**当前版本**: v0.6.0  
+**最后更新**: 2025-12-02  
+**状态**: ✅ 后端完成 | ✅ 前端完成 | ✅ AI集成 | ✅ ML/DL模块 | ✅ 策略回测
+
+### v0.6.0 更新内容
+- 🎯 AI决策流：Attention-LSTM 模型，货币对预测 F1 达 65-75%
+- 📈 策略回测：均线交叉策略，支持 3 年历史回测
+- 🎲 蒙特卡洛：GARCH 动态波动率预测，概率分布更准确
+- 🔧 集成学习：多次训练选最优模型，提升稳定性
 
 ---
 

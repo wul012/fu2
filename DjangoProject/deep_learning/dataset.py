@@ -159,6 +159,33 @@ class FinancialDataProcessor:
                 high20 = price.rolling(20).max()
                 low20 = price.rolling(20).min()
                 feature_df[f'{sym}_price_pos'] = (price - low20) / (high20 - low20 + 1e-10)
+                
+                # === 新增：趋势强度特征 ===
+                # ADX (Average Directional Index) 简化版 - 趋势强度
+                tr = np.maximum(price.rolling(14).max() - price.rolling(14).min(),
+                               np.abs(price - price.shift(1)))
+                feature_df[f'{sym}_atr_ratio'] = tr / price  # ATR占价格比例
+                
+                # 多周期趋势一致性
+                ma5 = price.rolling(5).mean()
+                ma10 = price.rolling(10).mean()
+                ma20 = price.rolling(20).mean()
+                ma60 = price.rolling(60).mean()
+                # 趋势一致性分数：所有均线排列正确得1分
+                trend_score = ((ma5 > ma10).astype(float) + 
+                              (ma10 > ma20).astype(float) + 
+                              (ma20 > ma60).astype(float)) / 3.0
+                feature_df[f'{sym}_trend_align'] = trend_score
+                
+                # 波动率变化率 - 波动率扩张/收缩
+                vol10 = ret.rolling(10).std()
+                vol30 = ret.rolling(30).std()
+                feature_df[f'{sym}_vol_ratio'] = vol10 / (vol30 + 1e-10)
+                
+                # 价格加速度 - 动量的变化
+                mom5 = price / price.shift(5) - 1
+                mom10 = price / price.shift(10) - 1
+                feature_df[f'{sym}_acceleration'] = mom5 - mom10.shift(5)
         
         # 构建标签（未来方向）
         horizon = self.config.get('horizon', 5)
@@ -255,6 +282,32 @@ class FinancialDataProcessor:
                 high20 = price.rolling(20).max()
                 low20 = price.rolling(20).min()
                 feature_df[f'{sym}_price_pos'] = (price - low20) / (high20 - low20 + 1e-10)
+                
+                # === 新增：趋势强度特征（与训练时一致）===
+                # ATR比例
+                tr = np.maximum(price.rolling(14).max() - price.rolling(14).min(),
+                               np.abs(price - price.shift(1)))
+                feature_df[f'{sym}_atr_ratio'] = tr / price
+                
+                # 多周期趋势一致性
+                ma5 = price.rolling(5).mean()
+                ma10 = price.rolling(10).mean()
+                ma20_trend = price.rolling(20).mean()
+                ma60 = price.rolling(60).mean()
+                trend_score = ((ma5 > ma10).astype(float) + 
+                              (ma10 > ma20_trend).astype(float) + 
+                              (ma20_trend > ma60).astype(float)) / 3.0
+                feature_df[f'{sym}_trend_align'] = trend_score
+                
+                # 波动率变化率
+                vol10 = ret.rolling(10).std()
+                vol30 = ret.rolling(30).std()
+                feature_df[f'{sym}_vol_ratio'] = vol10 / (vol30 + 1e-10)
+                
+                # 价格加速度
+                mom5 = price / price.shift(5) - 1
+                mom10 = price / price.shift(10) - 1
+                feature_df[f'{sym}_acceleration'] = mom5 - mom10.shift(5)
         
         # 只保留需要的特征列
         feature_df = feature_df[self.feature_names].dropna()

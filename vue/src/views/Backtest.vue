@@ -405,11 +405,14 @@ const renderPathsChart = (data) => {
   pathsChart.setOption(option)
 }
 
-// 格式化日期
+// 格式化日期（包含年份）
 const formatDate = (dateStr) => {
   if (!dateStr) return ''
   const date = new Date(dateStr)
-  return `${date.getMonth() + 1}/${date.getDate()}`
+  const year = date.getFullYear()
+  const month = date.getMonth() + 1
+  const day = date.getDate()
+  return `${year}/${month}/${day}`
 }
 
 // 格式化数字
@@ -630,9 +633,9 @@ onBeforeUnmount(() => {
           
           <!-- 交易记录 -->
           <div class="trades-section" v-if="backtestResult.trades.length">
-            <h4>最近交易记录 ({{ backtestResult.trades.length }}笔)</h4>
-            <el-table :data="backtestResult.trades.slice(-8)" size="small" max-height="240" stripe>
-              <el-table-column prop="date" label="日期" width="95">
+            <h4>最近交易记录 ({{ backtestResult.trades.length }}笔) <span style="font-size: 12px; color: #909399; font-weight: normal;">— 仅展示最近32笔</span></h4>
+            <el-table :data="backtestResult.trades.slice(-32)" size="small" max-height="500" stripe>
+              <el-table-column prop="date" label="日期" width="120">
                 <template #default="{ row }">{{ formatDate(row.date) }}</template>
               </el-table-column>
               <el-table-column prop="type" label="操作" width="70" align="center">

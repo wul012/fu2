@@ -65,7 +65,7 @@ def train_lstm(request):
             'ret_lags': user_config.get('ret_lags', [1, 3, 5, 10, 20]),  # 中长期滞后
             'ret_ma_windows': user_config.get('ret_ma_windows', [10, 20, 60]),  # 中长期均线
             'use_technical_indicators': user_config.get('use_technical_indicators', True),
-            'model_type': user_config.get('model_type', 'lstm')
+            'model_type': user_config.get('model_type', 'attention_lstm')
         }
         
         logger.info(f"开始训练 LSTM: {target_symbol}")

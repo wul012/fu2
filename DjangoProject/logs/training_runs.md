@@ -417,3 +417,15 @@
 - samples: train 763, val 163, test 164
 - metrics: Acc 0.6707, Rec 0.8000, F1 0.6897, BalAcc 0.6809
 
+## 2025-12-02 06:24:33
+- task: classification
+- model: direction_logreg_calibrated
+- target: USDCNY=X
+- horizon: 1
+- label_threshold: 0.0015
+- C: 2.0
+- decision_threshold: 0.45
+- features: 10
+- samples: train 769, val 165, test 165
+- metrics: Acc 0.6606, Rec 0.7733, F1 0.6744, BalAcc 0.6700
+

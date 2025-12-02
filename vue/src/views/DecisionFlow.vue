@@ -29,7 +29,7 @@ const trainForm = reactive({
     batch_size: 32,
     horizon: 10,       // 预测2周后，适合趋势交易
     label_threshold: 0.01,  // 只预测1%以上波动，过滤噪音
-    model_type: 'lstm',
+    model_type: 'attention_lstm',
     use_technical_indicators: true
   }
 })
@@ -42,6 +42,22 @@ const symbolOptions = [
   { value: 'CL=F', label: '原油期货' },
   { value: 'EURUSD=X', label: '欧元/美元' }
 ]
+
+// 每种目标符号的最佳特征组合（基于市场相关性分析）
+const defaultFeatures = {
+  'USDCNY=X': ['USDCNY=X', 'DX-Y.NYB', 'GC=F'],      // 美元/人民币：跟随美元指数，与黄金负相关
+  'DX-Y.NYB': ['DX-Y.NYB', 'GC=F', 'EURUSD=X'],      // 美元指数：与黄金、欧元强负相关
+  'GC=F': ['GC=F', 'DX-Y.NYB', 'CL=F'],              // 黄金：与美元指数负相关，与原油正相关
+  'CL=F': ['CL=F', 'DX-Y.NYB', 'GC=F'],              // 原油：与美元负相关，与黄金联动
+  'EURUSD=X': ['EURUSD=X', 'DX-Y.NYB', 'GC=F']       // 欧元/美元：与美元指数强负相关
+}
+
+// 监听目标符号变化，自动更新特征符号
+watch(() => trainForm.target_symbol, (newTarget) => {
+  if (defaultFeatures[newTarget]) {
+    trainForm.symbols = [...defaultFeatures[newTarget]]
+  }
+})
 
 // 图表引用
 const networkChartRef = ref(null)
@@ -848,8 +864,14 @@ onBeforeUnmount(() => {
               <span class="glow-text">决策粒子流</span>
             </h3>
             <div v-if="explainResult" class="prediction-badge" :class="explainResult.prediction?.direction">
-              <span class="direction">{{ explainResult.prediction?.direction === 'up' ? '↑ 看涨' : '↓ 看跌' }}</span>
-              <span class="probability">{{ (explainResult.prediction?.probability * 100).toFixed(1) }}%</span>
+              <span class="direction">{{ explainResult.prediction?.direction === 'up' ? '↑ 看涨' : explainResult.prediction?.direction === 'down' ? '↓ 看跌' : '➖ 中性' }}</span>
+              <span class="probability">{{ ((explainResult.prediction?.direction === 'up' ? explainResult.prediction?.up_prob : explainResult.prediction?.direction === 'down' ? explainResult.prediction?.down_prob : explainResult.prediction?.neutral_prob) * 100).toFixed(1) }}%</span>
+            </div>
+            <!-- 三分类概率详情 -->
+            <div v-if="explainResult && explainResult.prediction?.up_prob" class="prob-details">
+              <span class="up">涨{{ (explainResult.prediction.up_prob * 100).toFixed(0) }}%</span>
+              <span class="neutral">中{{ (explainResult.prediction.neutral_prob * 100).toFixed(0) }}%</span>
+              <span class="down">跌{{ (explainResult.prediction.down_prob * 100).toFixed(0) }}%</span>
             </div>
           </div>
           
@@ -1068,12 +1090,38 @@ onBeforeUnmount(() => {
   color: #22c55e;  /* 绿跌 */
 }
 
+.prediction-badge.neutral {
+  background: rgba(156, 163, 175, 0.2);
+  border: 1px solid #9ca3af;
+  color: #9ca3af;  /* 灰色中性 */
+}
+
 .prediction-badge .direction {
   font-size: 16px;
 }
 
 .prediction-badge .probability {
   font-size: 20px;
+}
+
+.prob-details {
+  display: flex;
+  gap: 12px;
+  font-size: 16px;
+  font-weight: 600;
+  margin-left: 15px;
+}
+
+.prob-details .up {
+  color: #ef4444;
+}
+
+.prob-details .neutral {
+  color: #9ca3af;
+}
+
+.prob-details .down {
+  color: #22c55e;
 }
 
 .particle-container {

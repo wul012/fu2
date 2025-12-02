@@ -266,8 +266,8 @@ class BacktestEngine:
 
 class MonteCarloSimulator:
     """
-    蒙特卡洛模拟器
-    基于历史数据模拟未来价格走势
+    蒙特卡洛模拟器（GARCH 增强版）
+    基于历史数据模拟未来价格走势，使用 GARCH 模型预测动态波动率
     """
     
     def __init__(self, historical_prices: list):
@@ -278,55 +278,94 @@ class MonteCarloSimulator:
             historical_prices: 历史价格列表
         """
         self.prices = np.array(historical_prices)
-        self.returns = np.diff(np.log(self.prices))  # 对数收益率
+        self.returns = np.diff(np.log(self.prices)) * 100  # 对数收益率（百分比）
+        self.garch_model = None
+        self.garch_forecast = None
+    
+    def _fit_garch(self, days: int):
+        """
+        拟合 GARCH(1,1) 模型并预测未来波动率
         
-    def simulate(self, days: int = 30, simulations: int = 1000, threshold: float = 0.0):
+        Args:
+            days: 预测天数
+            
+        Returns:
+            预测的波动率序列（每日标准差）
+        """
+        try:
+            from arch import arch_model
+            
+            # 使用最近的数据拟合（避免过长历史影响）
+            recent_returns = self.returns[-min(500, len(self.returns)):]
+            
+            # 拟合 GARCH(1,1) 模型
+            model = arch_model(recent_returns, vol='Garch', p=1, q=1, mean='Zero', rescale=False)
+            self.garch_model = model.fit(disp='off', show_warning=False)
+            
+            # 预测未来波动率
+            forecast = self.garch_model.forecast(horizon=days, reindex=False)
+            # 获取预测的方差，转换为标准差，再转回小数
+            predicted_variance = forecast.variance.values[-1]
+            predicted_volatility = np.sqrt(predicted_variance) / 100  # 转回小数
+            
+            logger.info(f"GARCH 波动率预测: 首日 {predicted_volatility[0]:.4f}, 末日 {predicted_volatility[-1]:.4f}")
+            
+            return predicted_volatility
+            
+        except Exception as e:
+            logger.warning(f"GARCH 拟合失败，使用历史波动率: {e}")
+            # 回退到历史波动率
+            return np.full(days, np.std(self.returns) / 100)
+        
+    def simulate(self, days: int = 30, simulations: int = 1000, threshold: float = 0.0, use_garch: bool = True):
         """
         运行蒙特卡洛模拟
         
         Args:
             days: 预测天数
             simulations: 模拟次数
+            threshold: 涨跌阈值
+            use_garch: 是否使用 GARCH 动态波动率
             
         Returns:
             模拟结果字典
         """
         last_price = self.prices[-1]
         
-        # 计算收益率的均值和标准差
-        mu = np.mean(self.returns)
-        sigma = np.std(self.returns)
+        # 计算收益率的均值（转回小数）
+        mu = np.mean(self.returns) / 100
+        
+        # 获取波动率（GARCH 动态或历史恒定）
+        if use_garch:
+            sigma_forecast = self._fit_garch(days)
+        else:
+            sigma_forecast = np.full(days, np.std(self.returns) / 100)
         
         # 趋势修正：检测近期趋势并调整漂移率
-        # 使用短期(20天)和长期(60天)均值对比
         short_window = min(20, len(self.prices) // 2)
         long_window = min(60, len(self.prices))
         
         short_ma = np.mean(self.prices[-short_window:])
         long_ma = np.mean(self.prices[-long_window:])
         
-        # 如果短期均线在长期均线上方，说明趋势向上，增加漂移率
-        # 如果短期均线在长期均线下方，说明趋势向下，减少漂移率
         trend_factor = (short_ma - long_ma) / long_ma
-        
-        # 调整漂移率：加入趋势因子
-        # 趋势因子乘以0.1，并限制在 ±0.002 之间（约 ±0.2%/天）
         trend_adjustment = np.clip(trend_factor * 0.1, -0.002, 0.002)
         mu_adjusted = mu + trend_adjustment
         
-        # 如果历史mu为负但趋势向上，则将mu调整为接近0
-        # 如果历史mu为正但趋势向下，则将mu调整为接近0
         if mu < 0 and trend_factor > 0:
-            mu_adjusted = max(mu_adjusted, mu * 0.3)  # 减弱负漂移
+            mu_adjusted = max(mu_adjusted, mu * 0.3)
         elif mu > 0 and trend_factor < 0:
-            mu_adjusted = min(mu_adjusted, mu * 0.3)  # 减弱正漂移
+            mu_adjusted = min(mu_adjusted, mu * 0.3)
         
-        # 生成模拟路径
+        # 生成模拟路径（使用动态波动率）
         simulation_results = []
         
         for _ in range(simulations):
-            # 生成随机收益率序列（使用调整后的漂移率）
-            random_returns = np.random.normal(mu_adjusted, sigma, days)
+            # 每天使用不同的波动率
+            random_returns = np.array([
+                np.random.normal(mu_adjusted, sigma_forecast[d]) 
+                for d in range(days)
+            ])
             
             # 计算价格路径
             price_path = [last_price]
@@ -404,6 +443,13 @@ class MonteCarloSimulator:
             'risk': {
                 'var_95': round(var_95, 4),
                 'var_95_pct': round(var_95_pct, 2)
+            },
+            # 波动率信息
+            'volatility': {
+                'model': 'GARCH(1,1)' if use_garch else 'Historical',
+                'forecast': [float(v) for v in sigma_forecast],
+                'initial': float(sigma_forecast[0]),
+                'final': float(sigma_forecast[-1])
             },
             # 返回几条示例路径用于可视化
             'sample_paths': [
