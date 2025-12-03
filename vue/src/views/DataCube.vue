@@ -70,10 +70,18 @@ const aiDisplayText = ref('')  // 打字机显示的文本
 const aiSource = ref('')  // AI 来源: 'claude' | 'local'
 const aiModel = ref('')  // 模型名称
 const showAiPanel = ref(false)
+const aiPanelMaximized = ref(false)
 const aiAnalyzing = ref(false)
 const chatHistory = ref([])  // 对话历史
 const userQuestion = ref('')  // 用户输入
 const chatContainer = ref(null)  // 聊天容器引用
+
+// AI模型选择
+const selectedModel = ref('claude-sonnet-4-5-20250929')
+const availableModels = [
+  { value: 'claude-sonnet-4-5-20250929', label: 'Claude Sonnet 4.5' },
+  { value: 'claude-opus-4-5-20251101', label: 'Claude Opus 4.5' }
+]
 
 // 实时统计数据 - 使用筛选后的数据，确保与魔方显示匹配
 const currentStats = computed(() => {
@@ -191,6 +199,7 @@ const analyzeData = async () => {
   try {
     const dates = cubeData.value.dates
     const response = await axios.post(`${API_BASE}/ai/analyze/`, {
+      model: selectedModel.value,
       symbols: cubeData.value.symbols,
       dates: dates,
       summary: {
@@ -302,6 +311,7 @@ const askQuestion = async () => {
     })
     
     const response = await axios.post(`${API_BASE}/ai/chat/`, {
+      model: selectedModel.value,
       question: question,
       context: {
         symbols: cubeData.value.symbols,
@@ -1591,7 +1601,7 @@ onUnmounted(() => {
         </div>
 
         <!-- AI智能助手面板 -->
-        <div v-if="showAiPanel" class="ai-panel">
+        <div v-if="showAiPanel" class="ai-panel" :class="{ 'ai-panel-maximized': aiPanelMaximized }">
           <div class="ai-header">
             <h4>
               <el-icon><MagicStick /></el-icon>
@@ -1600,9 +1610,29 @@ onUnmounted(() => {
                 {{ aiSource === 'claude' ? '🤖 Claude' : '📊 本地' }}
               </span>
             </h4>
-            <el-button text @click="showAiPanel = false">
-              <el-icon><Close /></el-icon>
-            </el-button>
+            <div class="window-controls">
+              <button class="win-btn win-minimize" @click="showAiPanel = false" title="最小化">
+                <span>─</span>
+              </button>
+              <button class="win-btn win-maximize" @click="aiPanelMaximized = !aiPanelMaximized" title="最大化">
+                <span>☐</span>
+              </button>
+              <button class="win-btn win-close" @click="showAiPanel = false" title="关闭">
+                <span>✕</span>
+              </button>
+            </div>
+          </div>
+          
+          <!-- 模型选择 -->
+          <div class="ai-model-selector">
+            <el-select v-model="selectedModel" size="small" style="width: 100%">
+              <el-option
+                v-for="model in availableModels"
+                :key="model.value"
+                :label="model.label"
+                :value="model.value"
+              />
+            </el-select>
           </div>
           
           <div v-if="aiAnalyzing && !aiDisplayText" class="ai-loading">
@@ -2033,6 +2063,66 @@ onUnmounted(() => {
   margin-bottom: 16px;
 }
 
+/* Windows风格窗口控制按钮 */
+.window-controls {
+  display: flex;
+  gap: 0;
+}
+
+.win-btn {
+  width: 32px;
+  height: 28px;
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  transition: all 0.15s ease;
+}
+
+.win-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.win-btn span {
+  line-height: 1;
+}
+
+.win-minimize:hover {
+  background: rgba(255, 255, 255, 0.15);
+  color: #fff;
+}
+
+.win-maximize:hover {
+  background: rgba(255, 255, 255, 0.15);
+  color: #fff;
+}
+
+.win-close:hover {
+  background: #e81123;
+  color: #fff;
+}
+
+/* 面板最大化状态 */
+.ai-panel-maximized {
+  position: fixed !important;
+  top: 100px !important;
+  left: 50% !important;
+  right: auto !important;
+  bottom: auto !important;
+  transform: translateX(-50%);
+  width: 600px !important;
+  height: 70vh !important;
+  z-index: 1000;
+}
+
+.ai-panel-maximized .ai-chat-container {
+  max-height: calc(70vh - 200px) !important;
+}
+
 .ai-header h4 {
   display: flex;
   align-items: center;
@@ -2041,6 +2131,30 @@ onUnmounted(() => {
   font-weight: 600;
   color: #a78bfa;
   margin: 0;
+}
+
+/* AI模型选择器 */
+.ai-model-selector {
+  margin-bottom: 12px;
+}
+
+.ai-model-selector :deep(.el-select) {
+  --el-select-input-focus-border-color: rgba(139, 92, 246, 0.6);
+}
+
+.ai-model-selector :deep(.el-input__wrapper) {
+  background: rgba(30, 41, 59, 0.8);
+  border: 1px solid rgba(139, 92, 246, 0.3);
+  box-shadow: none;
+}
+
+.ai-model-selector :deep(.el-input__inner) {
+  color: #e2e8f0;
+  font-size: 12px;
+}
+
+.ai-model-selector :deep(.el-select__suffix) {
+  color: #a78bfa;
 }
 
 .ai-loading {

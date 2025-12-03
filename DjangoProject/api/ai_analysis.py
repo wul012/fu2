@@ -64,12 +64,21 @@ def get_client():
     return client
 
 
+# 支持的模型列表
+SUPPORTED_MODELS = [
+    'claude-sonnet-4-5-20250929',
+    'claude-opus-4-5-20251101'
+]
+DEFAULT_MODEL = 'claude-sonnet-4-5-20250929'
+
+
 def analyze_financial_data(data: dict) -> dict:
     """
     使用 Claude 分析金融数据
     
     Args:
         data: {
+            'model': 'claude-sonnet-4-5-20250929',  # 可选，指定模型
             'symbols': [{'symbol': 'USDCNY=X', 'name': '美元/人民币'}, ...],
             'dates': ['2025-01-01', ...],
             'summary': {
@@ -82,6 +91,11 @@ def analyze_financial_data(data: dict) -> dict:
         }
     """
     claude_client = get_client()
+    
+    # 获取请求的模型，默认使用 Sonnet
+    requested_model = data.get('model', DEFAULT_MODEL)
+    if requested_model not in SUPPORTED_MODELS:
+        requested_model = DEFAULT_MODEL
     
     if not claude_client:
         return fallback_analysis(data)
@@ -116,24 +130,28 @@ def analyze_financial_data(data: dict) -> dict:
 
 保持专业但易懂，使用 emoji 增加可读性。"""
 
+        print(f"[AI Debug] 分析请求模型: {requested_model}")
+        
         message = claude_client.messages.create(
-            model="claude-sonnet-4-5-20250929",  # 中转 API 支持的模型
+            model=requested_model,
             max_tokens=500,
             messages=[
                 {"role": "user", "content": prompt}
             ]
         )
         
+        print(f"[AI Debug] 分析实际返回模型: {message.model}")
+        
         analysis_text = message.content[0].text
         
         # 保存对话记录
-        save_chat_to_file('system', '数据分析请求', 'analysis')
+        save_chat_to_file('system', f'数据分析请求 (模型: {message.model})', 'analysis')
         save_chat_to_file('assistant', analysis_text, 'analysis')
         
         return {
             'success': True,
             'source': 'claude',
-            'model': 'claude-sonnet-4-5',
+            'model': message.model,
             'analysis': analysis_text,
             'tokens_used': message.usage.input_tokens + message.usage.output_tokens if message.usage else 0
         }
@@ -195,6 +213,11 @@ def chat_with_ai(data: dict) -> dict:
     context = data.get('context', {})
     history = context.get('history', [])
     
+    # 获取请求的模型
+    requested_model = data.get('model', DEFAULT_MODEL)
+    if requested_model not in SUPPORTED_MODELS:
+        requested_model = DEFAULT_MODEL
+    
     if not claude_client:
         return {'success': True, 'source': 'local', 'answer': '抱歉，AI 服务暂不可用。'}
     
@@ -242,15 +265,16 @@ def chat_with_ai(data: dict) -> dict:
             "content": f"{system_context}\n\n用户问题：{question}"
         })
         
+        print(f"[AI Debug] 对话请求模型: {requested_model}")
+        
         message = claude_client.messages.create(
-            model="claude-sonnet-4-5-20250929",
+            model=requested_model,
             max_tokens=500,
             messages=messages
         )
         
         # 打印实际模型信息
-        print(f"[AI Debug] 请求模型: claude-sonnet-4-5-20250929")
-        print(f"[AI Debug] 实际返回模型: {message.model}")
+        print(f"[AI Debug] 对话实际返回模型: {message.model}")
         
         answer = message.content[0].text
         
