@@ -1,6 +1,10 @@
 """
 机器学习模型模块
 """
+import warnings
+# 静默 sklearn 版本不一致警告
+warnings.filterwarnings('ignore', category=UserWarning, module='sklearn')
+
 import pandas as pd
 import numpy as np
 from sklearn.model_selection import train_test_split, cross_val_score, TimeSeriesSplit

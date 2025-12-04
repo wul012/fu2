@@ -8,6 +8,10 @@ import torch
 import numpy as np
 from datetime import datetime
 import logging
+import warnings
+
+# 静默 sklearn 版本不一致警告
+warnings.filterwarnings('ignore', category=UserWarning, module='sklearn')
 
 from .lstm_model import LSTMPredictor, AttentionLSTM
 from .dataset import FinancialDataProcessor, create_data_loaders
@@ -21,8 +25,8 @@ try:
 except:
     DL_MODELS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'dl_models')
 
-# 调试日志
-logger.info(f"DL_MODELS_DIR = {DL_MODELS_DIR}, exists = {os.path.exists(DL_MODELS_DIR)}")
+# 调试日志（仅在 DEBUG 级别显示）
+logger.debug(f"DL_MODELS_DIR = {DL_MODELS_DIR}, exists = {os.path.exists(DL_MODELS_DIR)}")
 
 
 class ModelExplainer:
@@ -70,7 +74,7 @@ class ModelExplainer:
         self.model.to(self.device)
         self.model.eval()
         
-        logger.info(f"模型加载成功: {self.model_path}, 类型: {model_type}, 设备: {self.device}")
+        logger.debug(f"模型加载成功: {self.model_path}, 类型: {model_type}, 设备: {self.device}")
     
     def predict_with_explanation(self, input_data=None):
         """
@@ -502,24 +506,24 @@ def list_available_models():
     """
     models = []
     
-    logger.info(f"[list_available_models] DL_MODELS_DIR = {DL_MODELS_DIR}")
-    logger.info(f"[list_available_models] exists = {os.path.exists(DL_MODELS_DIR)}")
+    logger.debug(f"[list_available_models] DL_MODELS_DIR = {DL_MODELS_DIR}")
+    logger.debug(f"[list_available_models] exists = {os.path.exists(DL_MODELS_DIR)}")
     
     if not os.path.exists(DL_MODELS_DIR):
         logger.warning(f"[list_available_models] 目录不存在!")
         return models
     
     files = os.listdir(DL_MODELS_DIR)
-    logger.info(f"[list_available_models] files = {files}")
+    logger.debug(f"[list_available_models] files = {files}")
     
     for filename in files:
         if filename.endswith('.pt'):
             filepath = os.path.join(DL_MODELS_DIR, filename)
-            logger.info(f"[list_available_models] 尝试加载: {filepath}")
+            logger.debug(f"[list_available_models] 尝试加载: {filepath}")
             
             try:
                 checkpoint = torch.load(filepath, map_location='cpu', weights_only=False)
-                logger.info(f"[list_available_models] 加载成功: {filename}, keys={list(checkpoint.keys())}")
+                logger.debug(f"[list_available_models] 加载成功: {filename}")
                 
                 # 清理NaN值防止JSON序列化错误
                 models.append({

@@ -67,3 +67,4 @@ EXPOSE 8000
 CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "4", "--threads", "2", "--worker-class", "gthread", "DjangoProject.wsgi:application"]
 
 
+

@@ -145,3 +145,4 @@ def create_time_series_with_data(symbol='USDCNY=X', days=30):
     return series, data_points
 
 
+

@@ -10,3 +10,4 @@ GRANT ALL PRIVILEGES ON finlab.* TO 'finlab'@'%';
 FLUSH PRIVILEGES;
 
 
+
