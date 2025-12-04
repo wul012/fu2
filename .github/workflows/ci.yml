@@ -1,0 +1,253 @@
+# FinLab CI/CD Pipeline
+# 自动化测试、构建和部署
+
+name: CI/CD
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+env:
+  PYTHON_VERSION: '3.13'
+  NODE_VERSION: '20'
+
+jobs:
+  # ====================
+  # Backend Tests
+  # ====================
+  backend-test:
+    name: Backend Tests
+    runs-on: ubuntu-latest
+    
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: testpassword
+          MYSQL_DATABASE: finlab_test
+        ports:
+          - 3306:3306
+        options: --health-cmd="mysqladmin ping" --health-interval=10s --health-timeout=5s --health-retries=3
+      
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: --health-cmd="redis-cli ping" --health-interval=10s --health-timeout=5s --health-retries=3
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: 'pip'
+          cache-dependency-path: DjangoProject/requirements.txt
+
+      - name: Install dependencies
+        working-directory: DjangoProject
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run migrations
+        working-directory: DjangoProject
+        env:
+          DJANGO_ENV: testing
+          DJANGO_SECRET_KEY: test-secret-key
+        run: |
+          python manage.py migrate --run-syncdb
+
+      - name: Run tests with coverage
+        working-directory: DjangoProject
+        env:
+          DJANGO_ENV: testing
+          DJANGO_SECRET_KEY: test-secret-key
+        run: |
+          pytest --cov=api --cov=deep_learning --cov-report=xml --cov-report=html -v
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v4
+        with:
+          file: DjangoProject/coverage.xml
+          flags: backend
+          fail_ci_if_error: false
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage
+          path: DjangoProject/htmlcov/
+
+  # ====================
+  # Backend Lint
+  # ====================
+  backend-lint:
+    name: Backend Linting
+    runs-on: ubuntu-latest
+    
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      
+      - name: Install linters
+        run: pip install flake8 black isort mypy
+      
+      - name: Run flake8
+        working-directory: DjangoProject
+        run: flake8 api/ deep_learning/ --max-line-length=120 --ignore=E501,W503
+        continue-on-error: true
+      
+      - name: Check black formatting
+        working-directory: DjangoProject
+        run: black --check api/ deep_learning/
+        continue-on-error: true
+      
+      - name: Check import sorting
+        working-directory: DjangoProject
+        run: isort --check-only api/ deep_learning/
+        continue-on-error: true
+
+  # ====================
+  # Frontend Tests
+  # ====================
+  frontend-test:
+    name: Frontend Tests
+    runs-on: ubuntu-latest
+    
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: vue/package-lock.json
+      
+      - name: Install dependencies
+        working-directory: vue
+        run: npm ci
+      
+      - name: Run linter
+        working-directory: vue
+        run: npm run lint --if-present
+        continue-on-error: true
+      
+      - name: Run tests
+        working-directory: vue
+        run: npm run test --if-present
+        continue-on-error: true
+      
+      - name: Build
+        working-directory: vue
+        run: npm run build
+
+  # ====================
+  # Security Scan
+  # ====================
+  security-scan:
+    name: Security Scan
+    runs-on: ubuntu-latest
+    
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Run Trivy vulnerability scanner
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          format: 'sarif'
+          output: 'trivy-results.sarif'
+        continue-on-error: true
+      
+      - name: Upload Trivy scan results
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: 'trivy-results.sarif'
+        continue-on-error: true
+
+  # ====================
+  # Build Docker Images
+  # ====================
+  build:
+    name: Build Docker Images
+    runs-on: ubuntu-latest
+    needs: [backend-test, frontend-test]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+        if: github.event_name != 'pull_request'
+      
+      - name: Build and push backend
+        uses: docker/build-push-action@v5
+        with:
+          context: ./DjangoProject
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: |
+            ${{ secrets.DOCKER_USERNAME }}/finlab-backend:latest
+            ${{ secrets.DOCKER_USERNAME }}/finlab-backend:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      
+      - name: Build and push frontend
+        uses: docker/build-push-action@v5
+        with:
+          context: ./vue
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: |
+            ${{ secrets.DOCKER_USERNAME }}/finlab-frontend:latest
+            ${{ secrets.DOCKER_USERNAME }}/finlab-frontend:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # ====================
+  # Deploy to Staging
+  # ====================
+  deploy-staging:
+    name: Deploy to Staging
+    runs-on: ubuntu-latest
+    needs: build
+    if: github.ref == 'refs/heads/develop'
+    environment: staging
+    
+    steps:
+      - name: Deploy to staging
+        run: echo "Deploying to staging environment..."
+        # 添加实际部署命令
+
+  # ====================
+  # Deploy to Production
+  # ====================
+  deploy-production:
+    name: Deploy to Production
+    runs-on: ubuntu-latest
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    environment: production
+    
+    steps:
+      - name: Deploy to production
+        run: echo "Deploying to production environment..."
+        # 添加实际部署命令
+
+

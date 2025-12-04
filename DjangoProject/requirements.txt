@@ -1,37 +1,95 @@
+# FinLab Backend Dependencies
+# Python 3.11+ required
+
+# ====================
+# Django Core
+# ====================
 Django==5.2.8
 djangorestframework==3.16.1
+djangorestframework-simplejwt==5.4.0
 django-cors-headers==4.9.0
+whitenoise==6.8.2
+
+# ====================
+# Database
+# ====================
 PyMySQL==1.1.2
-python-dotenv==1.2.1
 cryptography==46.0.3
 
-# Data processing & ML
-pandas>=2.2.3
-numpy>=2.2.1
-scikit-learn>=1.7.0
-statsmodels>=0.14.5
+# ====================
+# Caching (Redis)
+# ====================
+django-redis==5.4.0
+redis==5.2.1
 
-# Excel export
-openpyxl>=3.1.5
+# ====================
+# Data Processing & ML
+# ====================
+pandas==2.2.3
+numpy==2.2.1
+scikit-learn==1.7.0
+statsmodels==0.14.5
+arch==7.2.0
 
-# PDF report generation
-reportlab>=4.2.5
+# ====================
+# Deep Learning
+# ====================
+torch>=2.0.0
+# For CPU-only: pip install torch --index-url https://download.pytorch.org/whl/cpu
+
+# ====================
+# AI API
+# ====================
+anthropic==0.39.0
+
+# ====================
+# Data Sources
+# ====================
+yfinance==0.2.66
+requests==2.32.5
+PySocks==1.7.1
+
+# ====================
+# Export & Visualization
+# ====================
+openpyxl==3.1.5
+reportlab==4.2.5
 matplotlib>=3.9.0
 pillow>=11.0.0
 
-# Data sources
-yfinance>=0.2.66
-requests>=2.32.5
+# ====================
+# Task Scheduling
+# ====================
+APScheduler==3.11.0
 
-# Network
-PySocks>=1.7.1
+# ====================
+# Environment & Config
+# ====================
+python-dotenv==1.2.1
 
-# Task scheduling
-APScheduler>=3.11.0
+# ====================
+# Production Server
+# ====================
+gunicorn==23.0.0
+uvicorn[standard]==0.34.0
 
-# Deep Learning (PyTorch)
-torch>=2.0.0
-# 注意: 如果只需 CPU 版本，可用: pip install torch --index-url https://download.pytorch.org/whl/cpu
+# ====================
+# Monitoring (Optional)
+# ====================
+sentry-sdk==2.19.2
 
-# AI API
-anthropic>=0.39.0
+# ====================
+# Development & Testing
+# ====================
+pytest==8.3.4
+pytest-django==4.9.0
+pytest-cov==6.0.0
+pytest-asyncio==0.24.0
+factory-boy==3.3.1
+faker==33.1.0
+httpx==0.28.1
+freezegun==1.4.0
+
+# Debug (development only)
+django-debug-toolbar==5.0.1
+ipython==8.30.0

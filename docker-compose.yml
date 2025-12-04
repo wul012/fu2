@@ -1,0 +1,137 @@
+# FinLab Docker Compose Configuration
+# 用于开发和生产环境部署
+
+version: '3.9'
+
+services:
+  # ====================
+  # Backend API
+  # ====================
+  backend:
+    build:
+      context: ./DjangoProject
+      dockerfile: Dockerfile
+    container_name: finlab-backend
+    restart: unless-stopped
+    environment:
+      - DJANGO_ENV=production
+      - DJANGO_SECRET_KEY=${DJANGO_SECRET_KEY}
+      - DJANGO_ALLOWED_HOSTS=${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1}
+      - MYSQL_DATABASE=${MYSQL_DATABASE:-finlab}
+      - MYSQL_USER=${MYSQL_USER:-finlab}
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD}
+      - MYSQL_HOST=db
+      - MYSQL_PORT=3306
+      - REDIS_URL=redis://redis:6379/0
+      - ANTHROPIC_AUTH_TOKEN=${ANTHROPIC_AUTH_TOKEN}
+      - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:-http://localhost:5173}
+    ports:
+      - "8000:8000"
+    volumes:
+      - backend_exports:/app/exports
+      - backend_models:/app/models
+      - backend_logs:/app/logs
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - finlab-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # ====================
+  # MySQL Database
+  # ====================
+  db:
+    image: mysql:8.0
+    container_name: finlab-db
+    restart: unless-stopped
+    environment:
+      - MYSQL_DATABASE=${MYSQL_DATABASE:-finlab}
+      - MYSQL_USER=${MYSQL_USER:-finlab}
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD}
+      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD:-rootpassword}
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./DjangoProject/docker/mysql/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    command: --default-authentication-plugin=mysql_native_password --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    networks:
+      - finlab-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD:-rootpassword}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ====================
+  # Redis Cache
+  # ====================
+  redis:
+    image: redis:7-alpine
+    container_name: finlab-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    networks:
+      - finlab-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # ====================
+  # Frontend (Vue)
+  # ====================
+  frontend:
+    build:
+      context: ./vue
+      dockerfile: Dockerfile
+    container_name: finlab-frontend
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/ssl:/etc/nginx/ssl:ro
+    depends_on:
+      - backend
+    networks:
+      - finlab-network
+
+# ====================
+# Networks
+# ====================
+networks:
+  finlab-network:
+    driver: bridge
+
+# ====================
+# Volumes
+# ====================
+volumes:
+  mysql_data:
+    driver: local
+  redis_data:
+    driver: local
+  backend_exports:
+    driver: local
+  backend_models:
+    driver: local
+  backend_logs:
+    driver: local
+
+

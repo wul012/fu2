@@ -429,3 +429,21 @@
 - samples: train 769, val 165, test 165
 - metrics: Acc 0.6606, Rec 0.7733, F1 0.6744, BalAcc 0.6700
 
+## 2025-12-04 05:54:47
+- task: regression
+- model: ridge
+- target: USDCNY=X
+- horizon: 1
+- features: 48
+- samples: train 383, test 96
+- metrics: R2 0.8421897210292915, RMSE 0.012192860947028298, MAE 0.008773754468007636
+
+## 2025-12-04 06:10:56
+- task: regression
+- model: xgboost
+- target: USDCNY=X
+- horizon: 1
+- features: 48
+- samples: train 383, test 96
+- metrics: R2 0.7820944280929015, RMSE 0.014327556998642544, MAE 0.01091964058081312
+
