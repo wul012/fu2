@@ -203,5 +203,40 @@ class TestExportEndpoints:
         assert resp.status_code == status.HTTP_400_BAD_REQUEST
 
 
+class TestMLModelFileEndpoints:
+    """机器学习模型文件端点测试"""
+
+    # 注意：这些测试依赖于文件系统，可能需要模拟 os.listdir 等
+    # 这里我们只做基本的功能性测试
+
+    @pytest.mark.django_db
+    def test_list_ml_models_from_fs(self, api_client):
+        """测试从文件系统获取模型列表"""
+        # 实际测试需要模拟模型文件存在于 'models/' 目录
+        resp = api_client.get('/api/ml/models/')
+        assert resp.status_code == status.HTTP_200_OK
+
+
+class TestModelRunEndpoints:
+    """模型训练任务(数据库记录)端点测试"""
+
+    @pytest.mark.django_db
+    def test_list_model_runs_empty(self, api_client):
+        """无模型运行时返回空列表"""
+        resp = api_client.get('/api/model-runs/')
+        assert resp.status_code == status.HTTP_200_OK
+        assert resp.json()['results'] == []
+
+    @pytest.mark.django_db
+    def test_list_model_runs_with_data(self, api_client, model_run):
+        """成功获取模型运行列表"""
+        resp = api_client.get('/api/model-runs/')
+        assert resp.status_code == status.HTTP_200_OK
+        data = resp.json()
+        assert len(data['results']) == 1
+        assert data['results'][0]['name'] == model_run.name
+
+
+
 
 

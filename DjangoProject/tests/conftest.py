@@ -9,6 +9,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from .factories import (
     UserFactory, DataSourceFactory, IndicatorFactory,
     TimeSeriesFactory, TimeSeriesDataFactory, ETLRunFactory,
+    ModelRunFactory,
     create_time_series_with_data
 )
 
@@ -94,6 +95,12 @@ def etl_run(data_source, user):
 
 
 @pytest.fixture
+def model_run(db, user):
+    """创建模型训练任务"""
+    return ModelRunFactory(created_by=user, status='completed')
+
+
+@pytest.fixture
 def sample_collect_payload():
     """数据采集请求示例"""
     return {
@@ -114,6 +121,7 @@ def sample_correlation_payload():
         'start_date': '2024-01-01',
         'end_date': '2024-12-31'
     }
+
 
 
 

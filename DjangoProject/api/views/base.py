@@ -7,11 +7,16 @@ from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.pagination import PageNumberPagination
+from django_filters.rest_framework import DjangoFilterBackend
+from rest_framework.filters import OrderingFilter
 
-from ..models import DataSource, Indicator, TimeSeries, TimeSeriesData, ETLRun
+from ..models import (
+    DataSource, Indicator, TimeSeries, ETLRun,
+    FeatureSet, ModelRun, Prediction
+)
 from ..serializers import (
     DataSourceSerializer, IndicatorSerializer, TimeSeriesSerializer,
-    TimeSeriesDataSimpleSerializer, ETLRunSerializer,
+    ETLRunSerializer, ModelRunSerializer, PredictionSerializer
 )
 
 
@@ -92,21 +97,22 @@ class TimeSeriesViewSet(viewsets.ModelViewSet):
         })
 
 
-class ETLRunViewSet(viewsets.ModelViewSet):
-    """ETL任务管理"""
-    queryset = ETLRun.objects.all()
+class ETLRunViewSet(viewsets.ReadOnlyModelViewSet):
+    """ETL 任务记录"""
+    queryset = ETLRun.objects.all().order_by('-created_at')
     serializer_class = ETLRunSerializer
     pagination_class = StandardResultsSetPagination
-    
-    def get_queryset(self):
-        queryset = super().get_queryset()
-        task_type = self.request.query_params.get('task_type', None)
-        status_param = self.request.query_params.get('status', None)
-        
-        if task_type:
-            queryset = queryset.filter(task_type=task_type)
-        if status_param:
-            queryset = queryset.filter(status=status_param)
-        
-        return queryset.order_by('-created_at')
+    filter_backends = [DjangoFilterBackend, OrderingFilter]
+    filterset_fields = ['task_type', 'status', 'source']
+    ordering_fields = ['start_time', 'created_at']
+
+
+class ModelRunViewSet(viewsets.ReadOnlyModelViewSet):
+    """模型训练任务"""
+    queryset = ModelRun.objects.all().order_by('-created_at')
+    serializer_class = ModelRunSerializer
+    pagination_class = StandardResultsSetPagination
+    filter_backends = [DjangoFilterBackend, OrderingFilter]
+    filterset_fields = ['algorithm', 'task_type', 'status']
+    ordering_fields = ['start_time', 'created_at']
 

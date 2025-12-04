@@ -6,6 +6,10 @@ import pandas as pd
 from datetime import datetime, timedelta
 import logging
 from typing import Optional
+try:
+    from arch import arch_model
+except ImportError:
+    arch_model = None
 
 logger = logging.getLogger(__name__)
 
@@ -292,9 +296,11 @@ class MonteCarloSimulator:
         Returns:
             预测的波动率序列（每日标准差）
         """
-        try:
-            from arch import arch_model
+        if not arch_model:
+            logger.warning("arch package not installed. Falling back to historical volatility.")
+            return np.full(days, np.std(self.returns) / 100)
             
+        try:
             # 使用最近的数据拟合（避免过长历史影响）
             recent_returns = self.returns[-min(500, len(self.returns)):]
             
@@ -336,7 +342,7 @@ class MonteCarloSimulator:
         mu = np.mean(self.returns) / 100
         
         # 获取波动率（GARCH 动态或历史恒定）
-        if use_garch:
+        if use_garch and arch_model:
             sigma_forecast = self._fit_garch(days)
         else:
             sigma_forecast = np.full(days, np.std(self.returns) / 100)
@@ -446,7 +452,7 @@ class MonteCarloSimulator:
             },
             # 波动率信息
             'volatility': {
-                'model': 'GARCH(1,1)' if use_garch else 'Historical',
+                'model': 'GARCH(1,1)' if use_garch and arch_model and self.garch_model else 'Historical',
                 'forecast': [float(v) for v in sigma_forecast],
                 'initial': float(sigma_forecast[0]),
                 'final': float(sigma_forecast[-1])

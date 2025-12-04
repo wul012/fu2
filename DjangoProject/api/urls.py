@@ -6,6 +6,7 @@ from .views import (
     IndicatorViewSet,
     TimeSeriesViewSet,
     ETLRunViewSet,
+    ModelRunViewSet,
     collect_data,
     get_timeseries,
     calculate_correlation,
@@ -39,6 +40,7 @@ router.register(r'sources', DataSourceViewSet, basename='datasource')
 router.register(r'indicators', IndicatorViewSet, basename='indicator')
 router.register(r'series', TimeSeriesViewSet, basename='timeseries')
 router.register(r'etl-runs', ETLRunViewSet, basename='etlrun')
+router.register(r'model-runs', ModelRunViewSet, basename='modelrun')
 
 urlpatterns = [
     # 健康检查

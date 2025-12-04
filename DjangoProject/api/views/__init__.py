@@ -12,6 +12,7 @@ from .base import (
     IndicatorViewSet,
     TimeSeriesViewSet,
     ETLRunViewSet,
+    ModelRunViewSet,
 )
 
 # 数据采集、查询、清理
@@ -55,6 +56,7 @@ __all__ = [
     'IndicatorViewSet',
     'TimeSeriesViewSet',
     'ETLRunViewSet',
+    'ModelRunViewSet',
     # 数据
     'collect_data',
     'get_timeseries',

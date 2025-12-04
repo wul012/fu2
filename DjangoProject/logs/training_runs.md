@@ -447,3 +447,21 @@
 - samples: train 383, test 96
 - metrics: R2 0.7820944280929015, RMSE 0.014327556998642544, MAE 0.01091964058081312
 
+## 2025-12-04 14:32:09
+- task: regression
+- model: ridge
+- target: USDCNY=X
+- horizon: 1
+- features: 48
+- samples: train 384, test 97
+- metrics: R2 0.8459822330934804, RMSE 0.012386296791638843, MAE 0.009037923964734606
+
+## 2025-12-04 14:33:41
+- task: regression
+- model: ridge
+- target: USDCNY=X
+- horizon: 1
+- features: 48
+- samples: train 384, test 97
+- metrics: R2 0.8459822330934804, RMSE 0.012386296791638843, MAE 0.009037923964734606
+

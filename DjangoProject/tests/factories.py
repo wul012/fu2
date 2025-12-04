@@ -5,7 +5,7 @@
 import factory
 from factory.django import DjangoModelFactory
 from django.contrib.auth.models import User
-from api.models import DataSource, Indicator, TimeSeries, TimeSeriesData, ETLRun
+from api.models import DataSource, Indicator, TimeSeries, TimeSeriesData, ETLRun, ModelRun
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 import random
@@ -13,22 +13,36 @@ import random
 
 class UserFactory(DjangoModelFactory):
     """用户工厂"""
-    
+
     class Meta:
         model = User
-    
+
     username = factory.Sequence(lambda n: f'user{n}')
     email = factory.LazyAttribute(lambda obj: f'{obj.username}@test.com')
     password = factory.PostGenerationMethodCall('set_password', 'testpass123')
     is_active = True
 
 
+class ModelRunFactory(DjangoModelFactory):
+    """模型训练任务工厂"""
+
+    class Meta:
+        model = ModelRun
+
+    name = factory.Sequence(lambda n: f'Test Model Run {n}')
+    algorithm = factory.Iterator(['lasso', 'ridge', 'rf'])
+    task_type = 'regression'
+    parameters = {'alpha': 1.0}
+    status = 'completed'
+    created_by = factory.SubFactory(UserFactory)
+
+
 class DataSourceFactory(DjangoModelFactory):
     """数据源工厂"""
-    
+
     class Meta:
         model = DataSource
-    
+
     name = factory.Sequence(lambda n: f'DataSource{n}')
     source_type = factory.Iterator(['yfinance', 'worldbank', 'fred'])
     base_url = factory.LazyAttribute(lambda obj: f'https://api.{obj.name.lower()}.com')
@@ -39,10 +53,10 @@ class DataSourceFactory(DjangoModelFactory):
 
 class IndicatorFactory(DjangoModelFactory):
     """指标工厂"""
-    
+
     class Meta:
         model = Indicator
-    
+
     code = factory.Sequence(lambda n: f'IND{n:04d}')
     name = factory.Faker('company')
     source = factory.SubFactory(DataSourceFactory)
@@ -55,10 +69,10 @@ class IndicatorFactory(DjangoModelFactory):
 
 class TimeSeriesFactory(DjangoModelFactory):
     """时间序列工厂"""
-    
+
     class Meta:
         model = TimeSeries
-    
+
     indicator = factory.SubFactory(IndicatorFactory)
     symbol = factory.Iterator(['USDCNY=X', 'GC=F', 'CL=F', 'DX-Y.NYB', 'EURUSD=X'])
     name = factory.LazyAttribute(lambda obj: f'{obj.symbol} Series')
@@ -71,10 +85,10 @@ class TimeSeriesFactory(DjangoModelFactory):
 
 class TimeSeriesDataFactory(DjangoModelFactory):
     """时序数据点工厂"""
-    
+
     class Meta:
         model = TimeSeriesData
-    
+
     series = factory.SubFactory(TimeSeriesFactory)
     date = factory.LazyFunction(date.today)
     value = factory.LazyFunction(lambda: Decimal(str(round(random.uniform(1, 1000), 6))))
@@ -87,10 +101,10 @@ class TimeSeriesDataFactory(DjangoModelFactory):
 
 class ETLRunFactory(DjangoModelFactory):
     """ETL任务工厂"""
-    
+
     class Meta:
         model = ETLRun
-    
+
     task_type = factory.Iterator(['collect', 'clean', 'feature'])
     source = factory.SubFactory(DataSourceFactory)
     status = factory.Iterator(['pending', 'running', 'success', 'failed'])
@@ -109,28 +123,40 @@ def create_time_series_with_data(symbol='USDCNY=X', days=30):
     """
     创建带有数据点的时间序列
     """
-    source = DataSourceFactory(name='Yahoo Finance', source_type='yfinance')
-    indicator = IndicatorFactory(source=source, code=symbol, category='fx')
-    series = TimeSeriesFactory(
+    source, _ = DataSource.objects.get_or_create(
+        name='Yahoo Finance', 
+        defaults={'source_type': 'yfinance'}
+    )
+    indicator, _ = Indicator.objects.get_or_create(
+        source=source, 
+        code=symbol,
+        defaults={'name': f'{symbol} Indicator', 'category': 'fx'}
+    )
+    series, _ = TimeSeries.objects.get_or_create(
         indicator=indicator,
         symbol=symbol,
-        name=f'{symbol} Test Series',
-        start_date=date.today() - timedelta(days=days),
-        end_date=date.today(),
-        data_count=days
+        defaults={
+            'name': f'{symbol} Test Series',
+            'start_date': date.today() - timedelta(days=days),
+            'end_date': date.today(),
+            'data_count': days
+        }
     )
+    
+    # 清理旧数据点以确保幂等性
+    series.data_points.all().delete()
     
     # 创建数据点
     base_value = Decimal('7.2000')  # 模拟汇率
     data_points = []
-    
+
     for i in range(days):
         current_date = date.today() - timedelta(days=days - i - 1)
         # 模拟随机波动
         change = Decimal(str(random.uniform(-0.05, 0.05)))
         value = base_value + change
         base_value = value  # 累积变化
-        
+
         data_points.append(TimeSeriesDataFactory(
             series=series,
             date=current_date,
@@ -141,8 +167,9 @@ def create_time_series_with_data(symbol='USDCNY=X', days=30):
             close_value=value,
             volume=random.randint(1000000, 5000000)
         ))
-    
+
     return series, data_points
+
 
 
 
