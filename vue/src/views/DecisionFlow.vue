@@ -263,10 +263,7 @@ const renderLossChart = (history) => {
 
   const option = {
     backgroundColor: 'transparent',
-    title: {
-      text: '训练过程',
-      textStyle: { color: '#e2e8f0', fontSize: 14 }
-    },
+    // 不设置title，使用外部卡片标题避免遮挡
     tooltip: { 
       trigger: 'axis',
       confine: true,  // 限制在图表区域内
@@ -280,9 +277,11 @@ const renderLossChart = (history) => {
     },
     legend: {
       data: ['训练损失', '验证损失'],
-      textStyle: { color: '#94a3b8' }
+      textStyle: { color: '#94a3b8' },
+      top: '2%',
+      left: 'center'
     },
-    grid: { left: '12%', right: '5%', bottom: '15%' },
+    grid: { left: '12%', right: '5%', bottom: '15%', top: '15%' },
     xAxis: {
       type: 'category',
       data: history.train_loss.map((_, i) => i + 1),
