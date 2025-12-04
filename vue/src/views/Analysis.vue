@@ -131,10 +131,11 @@ const renderHeatmap = (data) => {
       }
     },
     grid: {
-      left: '15%',
-      right: '10%',
-      top: '15%',
-      bottom: '15%'
+      left: '18%',
+      right: '12%',
+      top: '12%',
+      bottom: '25%',
+      containLabel: false
     },
     xAxis: {
       type: 'category',
@@ -143,7 +144,9 @@ const renderHeatmap = (data) => {
         show: true
       },
       axisLabel: {
-        rotate: 45
+        rotate: 45,
+        interval: 0,
+        fontSize: 11
       }
     },
     yAxis: {
@@ -151,15 +154,23 @@ const renderHeatmap = (data) => {
       data: axisLabels,
       splitArea: {
         show: true
+      },
+      axisLabel: {
+        fontSize: 11
       }
     },
     visualMap: {
       min: -1,
       max: 1,
       calculable: true,
-      orient: 'horizontal',
-      left: 'center',
-      bottom: '5%',
+      orient: 'vertical',
+      right: '2%',
+      top: 'center',
+      itemHeight: 200,
+      text: ['强正相关', '强负相关'],
+      textStyle: {
+        fontSize: 11
+      },
       inRange: {
         color: ['#313695', '#4575b4', '#74add1', '#abd9e9', '#e0f3f8', '#ffffbf', '#fee090', '#fdae61', '#f46d43', '#d73027', '#a50026']
       }
