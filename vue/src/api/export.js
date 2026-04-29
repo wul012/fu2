@@ -6,6 +6,7 @@ import request from '../utils/request'
 
 // 导出时序数据
 export function exportTimeseries(data) {
+  // data 示例：{ symbol, start_date, end_date, format: 'csv'|'xlsx'|'json' }
   return request({
     url: '/export/timeseries/',
     method: 'post',
@@ -33,6 +34,7 @@ export function deleteExport(data) {
 
 // 生成PDF报告
 export function generateReport(data) {
+  // PDF 生成相对耗时，因此单独设置更长的 timeout。
   return request({
     url: '/export/report/',
     method: 'post',

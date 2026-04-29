@@ -4,6 +4,7 @@ import { ElMessage } from 'element-plus'
 import * as echarts from 'echarts'
 import axios from 'axios'
 
+// 这个页面直接用 axios 调后端；如果要统一错误处理，可改为复用 utils/request。
 const API_BASE = 'http://127.0.0.1:8000/api'
 
 // 状态
@@ -67,6 +68,7 @@ let pathsChart = null
 const runBacktest = async () => {
   loading.value = true
   try {
+    // 回测接口返回策略权益曲线、交易记录和收益/风险指标。
     const res = await axios.post(`${API_BASE}/backtest/`, {
       symbol: backtestForm.symbol,
       strategy: backtestForm.strategy,
@@ -94,6 +96,7 @@ const runBacktest = async () => {
 const runMonteCarlo = async () => {
   loading.value = true
   try {
+    // 蒙特卡洛接口返回未来价格分布、百分位路径和样本路径。
     const res = await axios.post(`${API_BASE}/monte-carlo/`, {
       symbol: monteCarloForm.symbol,
       days: monteCarloForm.days,
@@ -129,6 +132,7 @@ const renderEquityChart = (data) => {
   }
   
   // 格式化日期为简短格式 M/D
+  // equity_curve 是后端按日期生成的策略净值变化。
   const dates = data.equity_curve.map(e => {
     const d = new Date(e.date)
     return `${d.getMonth() + 1}/${d.getDate()}`
@@ -217,6 +221,7 @@ const renderEquityChart = (data) => {
   }
   
   // 添加交易标记
+  // 买卖点标记叠加在图表上，方便看策略什么时候进出场。
   const buyMarks = data.trades.filter(t => t.type === 'BUY').map(t => ({
     name: '买入',
     coord: [t.date, equity[dates.indexOf(t.date)] || t.price * priceScale],
@@ -248,6 +253,7 @@ const renderDistributionChart = (data) => {
     distributionChart = echarts.init(distributionChartRef.value)
   }
   
+  // final_distribution 是模拟结束日价格的概率密度分布。
   const { bins, density } = data.final_distribution
   const currentPrice = data.current_price
   
@@ -317,6 +323,7 @@ const renderPathsChart = (data) => {
     pathsChart = echarts.init(pathsChartRef.value)
   }
   
+  // 百分位路径展示“多数情况下价格可能落在哪个范围”。
   const days = Array.from({ length: data.days + 1 }, (_, i) => `Day ${i}`)
   const { percentiles, sample_paths } = data
   

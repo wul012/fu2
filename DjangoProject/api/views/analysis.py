@@ -25,6 +25,7 @@ def calculate_correlation(request):
         "end_date": "2024-12-31"
     }
     """
+    # 相关性分析至少需要两个 symbol，因此先用 Serializer 做参数校验。
     serializer = CorrelationRequestSerializer(data=request.data)
     
     if not serializer.is_valid():
@@ -35,7 +36,8 @@ def calculate_correlation(request):
     end_date = serializer.validated_data.get('end_date')
     
     try:
-        # 收集所有时序数据
+        # 收集所有时序数据：
+        # data_dict 的结构是 {symbol: pandas.Series}，后面会拼成 DataFrame。
         data_dict = {}
         missing_symbols = []
         empty_symbols = []
@@ -52,7 +54,7 @@ def calculate_correlation(request):
                 
                 queryset = queryset.order_by('date')
                 
-                # 转换为 pandas Series
+                # 转换为 pandas Series，日期做索引，数值做内容。
                 dates = [item.date for item in queryset]
                 values = [float(item.value) for item in queryset]
                 
@@ -86,10 +88,10 @@ def calculate_correlation(request):
                 'available_symbols': list(data_dict.keys())
             }, status=status.HTTP_400_BAD_REQUEST)
         
-        # 创建 DataFrame
+        # 创建 DataFrame 后，每一列是一个 symbol，每一行是同一天的数据。
         df = pd.DataFrame(data_dict)
         
-        # 计算相关性矩阵
+        # pandas 的 corr() 默认计算皮尔逊相关系数，返回一个方阵。
         corr_matrix = df.corr()
         
         # 转换为字典格式
@@ -121,10 +123,12 @@ def get_3d_cube_data(request):
     - symbols: 货币对列表，逗号分隔，默认所有
     """
     try:
+        # days 控制最近多少天的数据，symbols 可指定要显示哪些序列。
         days = int(request.GET.get('days', 30))
         symbols_param = request.GET.get('symbols', '')
         
-        # 获取数据库中最新的数据日期作为结束日期（而非今天）
+        # 获取数据库中最新的数据日期作为结束日期（而非今天）。
+        # 金融数据可能不是每天都有，用数据库最新日期更稳。
         latest_data = TimeSeriesData.objects.order_by('-date').first()
         if latest_data:
             end_date = latest_data.date
@@ -173,7 +177,7 @@ def get_3d_cube_data(request):
                 'message': '指定日期范围内没有数据'
             })
         
-        # 为每个货币对收集数据
+        # 为每个序列收集数据，并补齐到统一日期轴，方便 Three.js/ECharts 画 3D 图。
         for series in series_list:
             symbol_data = []
             result['symbols'].append({
@@ -194,7 +198,7 @@ def get_3d_cube_data(request):
             for data_point in data_qs:
                 data_map[data_point.date] = data_point
             
-            # 按照统一的日期列表填充数据
+            # 按照统一的日期列表填充数据；缺失日期用 0 占位。
             prev_value = None
             for date_str in result['dates']:
                 date_obj = datetime.strptime(date_str, '%Y-%m-%d').date()
@@ -234,6 +238,7 @@ def ai_analyze(request):
     AI 分析金融数据
     接收数据摘要，返回 AI 生成的分析报告
     """
+    # 延迟 import 可以减少普通接口启动时的 AI SDK 加载开销。
     from ..ai_analysis import analyze_financial_data
     
     try:
@@ -254,6 +259,7 @@ def ai_chat(request):
     """
     AI 对话
     """
+    # chat_with_ai 内部负责调用 Claude 并把对话记录写入 ai_chat_logs。
     from ..ai_analysis import chat_with_ai
     
     try:

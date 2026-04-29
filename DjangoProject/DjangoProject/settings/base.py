@@ -5,7 +5,8 @@ import os
 from pathlib import Path
 from datetime import timedelta
 
-# Build paths inside the project like this: BASE_DIR / 'subdir'.
+# BASE_DIR 指向 DjangoProject/ 目录的上一级，也就是后端项目根目录。
+# 之后配置静态文件、日志、模型保存路径时都会基于它拼路径。
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
 
@@ -18,15 +19,19 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     # Third party
+    # DRF 提供 API View/ViewSet/Serializer；simplejwt 预留 JWT 登录能力。
     'rest_framework',
     'rest_framework_simplejwt',
+    # corsheaders 负责处理浏览器跨域请求，开发时前端 5173 会访问后端 8000。
     'corsheaders',
     # Local apps
+    # api 是主要业务应用；deep_learning 单独承载 LSTM/Attention 相关接口。
     'api.apps.ApiConfig',
     'deep_learning.apps.DeepLearningConfig',
 ]
 
 MIDDLEWARE = [
+    # 中间件按顺序处理每个请求和响应；顺序不当可能影响安全、Session、跨域等行为。
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',  # 静态文件服务
     'django.contrib.sessions.middleware.SessionMiddleware',
@@ -86,6 +91,7 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # REST Framework Configuration
 REST_FRAMEWORK = {
+    # 默认同时支持 JWT 和 Django Session；开发环境会在 development.py 中放宽权限。
     'DEFAULT_AUTHENTICATION_CLASSES': [
         'rest_framework_simplejwt.authentication.JWTAuthentication',
         'rest_framework.authentication.SessionAuthentication',
@@ -95,6 +101,7 @@ REST_FRAMEWORK = {
     ],
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
     'PAGE_SIZE': 50,
+    # 限流用于保护接口，避免匿名或登录用户在短时间内发起过多请求。
     'DEFAULT_THROTTLE_CLASSES': [
         'rest_framework.throttling.AnonRateThrottle',
         'rest_framework.throttling.UserRateThrottle',
@@ -182,6 +189,7 @@ LOGGING = {
 
 
 # Cache Configuration (Redis)
+# 如果外部设置了 REDIS_URL，优先使用 Redis；否则在本地开发中自动回退到内存缓存。
 CACHES = {
     'default': {
         'BACKEND': 'django.core.cache.backends.redis.RedisCache',
@@ -210,6 +218,7 @@ FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024  # 10MB
 
 
 # AI Configuration
+# 这些值供 api/ai_analysis.py 调用 Claude 接口时使用，可通过环境变量覆盖。
 ANTHROPIC_MODEL = os.getenv('ANTHROPIC_MODEL', 'claude-sonnet-4-5-20250929')
 ANTHROPIC_MAX_TOKENS = int(os.getenv('ANTHROPIC_MAX_TOKENS', '1000'))
 

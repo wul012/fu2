@@ -31,6 +31,7 @@ const getSymbolLabelBySym = (sym) => `${getNameBySymbol(sym)} (${sym})`
 // 获取符号列表
 const loadSymbols = async () => {
   try {
+    // 页面打开时先加载可分析的符号，默认由用户手动选择参与分析的序列。
     const data = await getSymbols()
     symbols.value = data.symbols || []
   } catch (error) {
@@ -47,6 +48,7 @@ const analyzeCorrelation = async () => {
 
   loading.value = true
   try {
+    // 后端需要 symbols 数组，并可选 start_date/end_date。
     const params = {
       symbols: selectedSymbols.value
     }
@@ -107,7 +109,7 @@ const renderHeatmap = (data) => {
 
   heatmapInstance = echarts.init(chartDom)
 
-  // 准备热力图数据
+  // 准备热力图数据：把相关性矩阵转换成 ECharts heatmap 的 [x, y, value]。
   const matrix = data.correlation_matrix
   const symbolList = data.symbols
   const axisLabels = symbolList.map(s => getSymbolLabelBySym(s))
@@ -198,6 +200,7 @@ const renderHeatmap = (data) => {
 
 // 获取相关性强度描述
 const getCorrelationStrength = (value) => {
+  // 根据相关系数绝对值给出简单文字解释，帮助非技术用户理解。
   const abs = Math.abs(value)
   if (abs >= 0.8) return { text: '强相关', type: 'danger' }
   if (abs >= 0.5) return { text: '中等相关', type: 'warning' }
@@ -219,6 +222,7 @@ onMounted(() => {
 
 // 组件销毁时清理
 onBeforeUnmount(() => {
+  // 页面离开时释放图表和窗口监听。
   // 移除事件监听器
   window.removeEventListener('resize', handleResize)
   

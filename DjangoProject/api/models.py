@@ -2,6 +2,13 @@ from django.db import models
 from django.contrib.auth.models import User
 
 
+# 新手阅读提示：
+# 这个文件只描述“数据长什么样、表之间怎么关联”，不直接处理业务逻辑。
+# 最核心的数据链路是：
+# DataSource(数据源) -> Indicator(指标定义) -> TimeSeries(某个具体符号的序列)
+# -> TimeSeriesData(每天/每期的数据点)。
+
+
 class DataSource(models.Model):
     """数据源定义"""
     name = models.CharField(max_length=100, unique=True, verbose_name="数据源名称")
@@ -33,6 +40,7 @@ class DataSource(models.Model):
 
 class Indicator(models.Model):
     """指标元数据"""
+    # source 是外键：每个指标都来自一个数据源，例如 Yahoo Finance 或 World Bank。
     code = models.CharField(max_length=100, unique=True, verbose_name="指标代码")
     name = models.CharField(max_length=200, verbose_name="指标名称")
     source = models.ForeignKey(DataSource, on_delete=models.CASCADE, related_name='indicators')
@@ -76,6 +84,7 @@ class Indicator(models.Model):
 
 class TimeSeries(models.Model):
     """时间序列（具体的数据系列）"""
+    # 同一个 Indicator 下可以有多个具体序列；例如“汇率”指标下可能有多个货币对。
     indicator = models.ForeignKey(Indicator, on_delete=models.CASCADE, related_name='series')
     symbol = models.CharField(max_length=100, verbose_name="符号/代码")
     name = models.CharField(max_length=200, verbose_name="系列名称")
@@ -92,8 +101,10 @@ class TimeSeries(models.Model):
         db_table = 'time_series'
         verbose_name = '时间序列'
         verbose_name_plural = '时间序列'
+        # 避免同一指标下重复创建相同 symbol 的时间序列。
         unique_together = [['indicator', 'symbol']]
         indexes = [
+            # symbol 和 last_updated 是常用过滤字段，加索引可以加快查询。
             models.Index(fields=['symbol']),
             models.Index(fields=['last_updated']),
         ]
@@ -104,6 +115,7 @@ class TimeSeries(models.Model):
 
 class TimeSeriesData(models.Model):
     """时序数据点"""
+    # 每一行代表某个时间序列在某一天/某期的数值。
     series = models.ForeignKey(TimeSeries, on_delete=models.CASCADE, related_name='data_points')
     date = models.DateField(verbose_name="日期")
     value = models.DecimalField(max_digits=20, decimal_places=6, verbose_name="值")
@@ -118,6 +130,7 @@ class TimeSeriesData(models.Model):
         db_table = 'time_series_data'
         verbose_name = '时序数据点'
         verbose_name_plural = '时序数据点'
+        # 同一个序列同一天只能有一条记录；采集时用 update_or_create 更新旧数据。
         unique_together = [['series', 'date']]
         indexes = [
             models.Index(fields=['date']),
@@ -131,6 +144,7 @@ class TimeSeriesData(models.Model):
 
 class ETLRun(models.Model):
     """数据采集/清洗任务记录"""
+    # ETLRun 用来记录一次采集或清洗任务的状态，方便前端展示历史和错误。
     task_type = models.CharField(
         max_length=50,
         choices=[
@@ -173,6 +187,7 @@ class ETLRun(models.Model):
 
 class FeatureSet(models.Model):
     """特征集版本"""
+    # FeatureSet 用于保存“这次训练用了哪些特征列”，便于复现实验。
     name = models.CharField(max_length=200, verbose_name="特征集名称")
     version = models.CharField(max_length=50, verbose_name="版本")
     description = models.TextField(blank=True, verbose_name="描述")
@@ -193,6 +208,7 @@ class FeatureSet(models.Model):
 
 class ModelRun(models.Model):
     """模型训练任务"""
+    # ModelRun 记录模型训练过程和指标；真正的模型文件保存在 model_path。
     name = models.CharField(max_length=200, verbose_name="模型名称")
     algorithm = models.CharField(
         max_length=50,
@@ -254,6 +270,7 @@ class ModelRun(models.Model):
 
 class Prediction(models.Model):
     """预测结果"""
+    # Prediction 关联某次训练得到的模型，并保存该模型对某个日期的预测值。
     model_run = models.ForeignKey(ModelRun, on_delete=models.CASCADE, related_name='predictions')
     target_date = models.DateField(verbose_name="预测日期")
     predicted_value = models.DecimalField(max_digits=20, decimal_places=6, verbose_name="预测值")
@@ -276,6 +293,7 @@ class Prediction(models.Model):
 
 class Export(models.Model):
     """导出任务"""
+    # Export 记录已经生成的 CSV/XLSX/PDF 文件，方便前端列出、下载和删除。
     export_type = models.CharField(
         max_length=50,
         choices=[

@@ -4,6 +4,7 @@ import { ElMessage } from 'element-plus'
 import * as echarts from 'echarts'
 import axios from 'axios'
 
+// 这个页面目前直接访问深度学习 API；其他普通 API 页面多数走 utils/request 的 /api 代理。
 const API_BASE = 'http://127.0.0.1:8000/api/dl'
 
 // 状态
@@ -69,7 +70,8 @@ const defaultFeatures = {
   'EURUSD=X': ['EURUSD=X', 'DX-Y.NYB', 'GC=F']       // 欧元/美元：与美元指数强负相关
 }
 
-// 监听目标符号变化，自动更新特征符号
+// 监听目标符号变化，自动更新特征符号。
+// 这让新手不用手动思考每个资产应该搭配哪些输入特征。
 watch(() => trainForm.target_symbol, (newTarget) => {
   if (defaultFeatures[newTarget]) {
     trainForm.symbols = [...defaultFeatures[newTarget]]
@@ -109,7 +111,7 @@ const handleTrain = async () => {
   training.value = true
   
   try {
-    // 根据 data_years 计算起始日期
+    // 根据 data_years 计算起始日期，最后通过 config.start_date 传给后端。
     const years = trainForm.config.data_years || 10
     const startDate = new Date()
     startDate.setFullYear(startDate.getFullYear() - years)
@@ -171,7 +173,7 @@ const selectModel = async (model) => {
     return
   }
   
-  // 取消之前的预测请求
+  // 取消之前的预测请求，避免用户快速点击多个模型时旧结果覆盖新结果。
   if (currentPredictController) {
     currentPredictController.abort()
     currentPredictController = null
@@ -261,6 +263,7 @@ const renderLossChart = (history) => {
     return
   }
 
+  // history 来自后端训练结果，包含每个 epoch 的 train_loss/val_loss。
   const option = {
     backgroundColor: 'transparent',
     // 不设置title，使用外部卡片标题避免遮挡
@@ -512,7 +515,7 @@ const startParticleAnimation = (flowData, prediction) => {
     cancelAnimationFrame(animationId)
   }
 
-  // 初始化粒子
+  // 初始化粒子：每个粒子代表一部分特征信息在网络层之间流动。
   particles = flowData.particles.map(p => ({
     ...p,
     progress: Math.random(),

@@ -10,7 +10,7 @@ import anthropic
 
 logger = logging.getLogger(__name__)
 
-# Claude 客户端
+# Claude 客户端使用全局单例缓存，避免每次请求都重新创建连接对象。
 client = None
 
 # 对话历史保存路径
@@ -23,6 +23,7 @@ def save_chat_to_file(role: str, content: str, session_id: str = None):
     保存对话记录到本地 Markdown 文件
     """
     try:
+        # 按日期保存 Markdown，便于直接用编辑器查看当天对话记录。
         today = datetime.now().strftime('%Y-%m-%d')
         log_file = CHAT_LOG_DIR / f'chat_{today}.md'
         
@@ -50,6 +51,7 @@ def save_chat_to_file(role: str, content: str, session_id: str = None):
 def get_client():
     global client
     if client is None:
+        # API Key 和可选中转地址都从环境变量读取，避免硬编码密钥。
         api_key = os.environ.get('ANTHROPIC_AUTH_TOKEN')
         base_url = os.environ.get('ANTHROPIC_BASE_URL', 'https://api.anthropic.com')
         
@@ -90,6 +92,7 @@ def analyze_financial_data(data: dict) -> dict:
             }
         }
     """
+    # 如果没有配置 API Key，get_client 会返回 None，后面自动走本地兜底分析。
     claude_client = get_client()
     
     # 获取请求的模型，默认使用 Sonnet
@@ -108,7 +111,7 @@ def analyze_financial_data(data: dict) -> dict:
         trading_days = summary.get('trading_days', len(dates))
         days_requested = summary.get('days_requested', trading_days)
         
-        # 构建提示词
+        # 构建提示词：把前端传来的统计摘要组织成 AI 可以理解的上下文。
         prompt = f"""你是 Claude Sonnet 4.5，由 Anthropic 开发的 AI 助手。
 你正在作为专业的金融分析师工作。请分析以下金融市场数据，给出简洁有力的分析报告。
 
@@ -142,6 +145,7 @@ def analyze_financial_data(data: dict) -> dict:
         
         print(f"[AI Debug] 分析实际返回模型: {message.model}")
         
+        # Anthropic SDK 返回的是内容块数组，这里取第一段文本。
         analysis_text = message.content[0].text
         
         # 保存对话记录
@@ -172,7 +176,7 @@ def fallback_analysis(data: dict, error: str = None) -> dict:
     worst = summary.get('worst_performer', {})
     anomalies = summary.get('anomalies', 0)
     
-    # 生成分析文本
+    # 生成规则分析文本；没有 AI 服务时，前端仍能看到可用的基础报告。
     trend = "上涨" if avg_change > 0.3 else "下跌" if avg_change < -0.3 else "横盘"
     vol_level = "高" if volatility > 2 else "中等" if volatility > 1 else "低"
     
@@ -208,6 +212,7 @@ def chat_with_ai(data: dict) -> dict:
     """
     AI 对话功能
     """
+    # data 中包含当前问题、页面上下文和最近几轮历史对话。
     claude_client = get_client()
     question = data.get('question', '')
     context = data.get('context', {})
@@ -222,10 +227,10 @@ def chat_with_ai(data: dict) -> dict:
         return {'success': True, 'source': 'local', 'answer': '抱歉，AI 服务暂不可用。'}
     
     try:
-        # 构建对话消息
+        # 构建对话消息。Claude messages API 使用 role/content 组成的数组。
         messages = []
         
-        # 添加历史对话
+        # 只带最近 6 条历史，既保留上下文，也避免 prompt 过长。
         for msg in history[-6:]:
             messages.append({
                 "role": msg.get('role', 'user'),
@@ -246,6 +251,7 @@ def chat_with_ai(data: dict) -> dict:
             for a in asset_performance
         ]) if asset_performance else '暂无数据'
         
+        # 把页面上已有的真实数据塞进上下文，约束 AI 不要凭空编造。
         system_context = f"""你是专业的金融分析助手。请严格基于以下真实数据来回答用户问题，不要编造数据。
 
 【当前数据上下文】

@@ -48,7 +48,8 @@ def train_ml_model(request):
     }
     """
     try:
-        # 解析参数
+        # 解析参数：
+        # symbols 是参与建模的全部序列，target_symbol 是其中“要预测”的目标。
         symbols = request.data.get('symbols', [])
         target_symbol = request.data.get('target_symbol')
         model_type = request.data.get('model_type', 'ridge')
@@ -59,7 +60,7 @@ def train_ml_model(request):
                 'error': '缺少必要参数: symbols 和 target_symbol'
             }, status=status.HTTP_400_BAD_REQUEST)
         
-        # 设置默认配置
+        # 设置默认配置。前端没传的选项会在这里补齐，保证训练流程有完整参数。
         feature_config.setdefault('add_lags', True)
         feature_config.setdefault('lags', [1, 2, 3, 5, 7])
         feature_config.setdefault('add_rolling', True)
@@ -77,7 +78,7 @@ def train_ml_model(request):
         if target_symbol not in symbols:
             symbols.append(target_symbol)
 
-        # 预检查各符号数据可用性
+        # 预检查各符号数据可用性，提前给前端友好错误，而不是在训练中途崩溃。
         missing = []
         empty = []
         for s in symbols:
@@ -90,15 +91,16 @@ def train_ml_model(request):
                 'empty_symbols': empty
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        # 若为方向任务，走分类训练分支
+        # 若为方向任务，走分类训练分支：
+        # 输出不是具体价格，而是未来 horizon 天后是否“上涨/看涨”。
         if feature_config.get('target_type') == 'direction':
-            # 对齐数据
+            # 对齐数据：把多个 symbol 合并为同一日期索引的表格。
             start_date = feature_config.get('start_date')
             aligned = align_multiple_series(symbols, start_date=start_date, end_date=feature_config.get('end_date'))
             if aligned.empty or target_symbol not in aligned.columns:
                 return Response({'error': '无法构建特征：对齐数据为空或缺失目标列'}, status=status.HTTP_400_BAD_REQUEST)
 
-            # 收益率矩阵
+            # 收益率矩阵：方向预测通常更关注涨跌幅，而不是绝对价格。
             ret = aligned.pct_change()
             X = pd.DataFrame(index=aligned.index)
             # 特征：ret_lag, ret_ma
@@ -110,7 +112,9 @@ def train_ml_model(request):
                 for w in feature_config.get('ret_ma_windows', [5,10]):
                     X[f'{sym}_ret_ma{w}'] = ret[sym].rolling(int(w)).mean()
 
-            # 目标标签
+            # 目标标签：
+            # fut_ret > threshold 标记为 1；fut_ret < -threshold 标记为 0；
+            # 中间小波动会保持 NaN，后面 dropna 去掉，减少噪声标签。
             horizon = int(feature_config.get('horizon', 10) or 10)
             thr = float(feature_config.get('label_threshold', 0.0015))
             fut = aligned[target_symbol].shift(-horizon)
@@ -133,13 +137,14 @@ def train_ml_model(request):
             X_val, y_val = df.iloc[i_train:i_val][feature_names].values, df.iloc[i_train:i_val]['target'].astype(int).values
             X_test, y_test = df.iloc[i_val:][feature_names].values, df.iloc[i_val:]['target'].astype(int).values
 
-            # 标准化
+            # 标准化：逻辑回归对特征尺度敏感，因此先做 StandardScaler。
             scaler = StandardScaler()
             X_train_s = scaler.fit_transform(X_train)
             X_val_s = scaler.transform(X_val)
             X_test_s = scaler.transform(X_test)
 
-            # 简单超参扫描 (C)
+            # 简单超参扫描 (C)：
+            # C 越小正则越强，越能防止过拟合；这里用验证集挑一个折中值。
             best_est = None
             best_val_f1 = -1
             best_C = None
@@ -153,7 +158,8 @@ def train_ml_model(request):
                     clf = CalibratedClassifierCV(estimator=lr, method='sigmoid', cv=3)
                 clf.fit(X_train_s, y_train)
                 proba_val = clf.predict_proba(X_val_s)[:,1]
-                # 阈值微调：扩大范围 + 平衡性约束，优先 F1 其次 Balanced Acc
+                # 阈值微调：扩大范围 + 平衡性约束，优先 F1 其次 Balanced Acc。
+                # 金融方向预测中，单纯 0.5 阈值不一定是最合适的交易判断点。
                 thr_candidates = np.round(np.arange(0.45, 0.91, 0.01), 2)
                 chosen_thr = 0.5
                 chosen_f1 = -1
@@ -194,7 +200,7 @@ def train_ml_model(request):
 
             clf, decision_threshold = best_est
 
-            # 测试集评估
+            # 测试集评估：训练和验证都不能再参与最终打分，避免自我感觉过好。
             proba_test = clf.predict_proba(X_test_s)[:,1]
             y_pred_t = (proba_test >= decision_threshold).astype(int)
             metrics_test = {
@@ -205,7 +211,7 @@ def train_ml_model(request):
                 'balanced_accuracy': float(balanced_accuracy_score(y_test, y_pred_t))
             }
 
-            # 保存模型
+            # 保存模型：把分类器、标准化器、特征名和训练元信息打包到 joblib。
             model_path = f"models/direction_{target_symbol.replace('=', '')}.joblib"
             os.makedirs(os.path.dirname(model_path), exist_ok=True)
             payload = {
@@ -318,7 +324,7 @@ def train_ml_model(request):
             }, status=status.HTTP_201_CREATED)
 
         # ===== 回归任务分支（原逻辑） =====
-        # 构建特征集
+        # 构建特征集：会调用 feature_engineering.py 生成 lag/rolling/技术指标等列。
         feature_df = build_feature_set(symbols, target_symbol, feature_config)
         
         if feature_df.empty:
@@ -335,7 +341,7 @@ def train_ml_model(request):
                 'error': '没有可用特征列，请启用特征工程或添加更多数据源'
             }, status=status.HTTP_400_BAD_REQUEST)
         
-        # 训练配置
+        # 训练配置会跟模型一起保存，预测时需要它来重建相同的特征列。
         train_config = {
             'model_type': model_type,
             'model_params': request.data.get('model_params', {}),
@@ -354,7 +360,7 @@ def train_ml_model(request):
             }
         }
         
-        # 训练模型
+        # 训练模型：核心 sklearn 流程在 ml_models.train_model_pipeline 中。
         result = train_model_pipeline(feature_df, train_config)
 
         # 落库模型运行信息（便于后续预测记录关联）
@@ -523,7 +529,7 @@ def predict_next_value(request):
                 'error': f'模型文件不存在: {model_path}'
             }, status=status.HTTP_404_NOT_FOUND)
         
-        # 加载模型
+        # 加载模型文件，同时取出训练时保存的 metadata。
         model = MLModel.load_model(model_path)
         meta = getattr(model, 'metadata', {}) or {}
         target_symbol = meta.get('target_symbol')
@@ -544,7 +550,8 @@ def predict_next_value(request):
                 'got': user_symbol
             }, status=status.HTTP_400_BAD_REQUEST)
         
-        # 生成与训练一致的特征（最后一行）
+        # 生成与训练一致的特征（最后一行）。
+        # 预测时最重要的是特征顺序和训练时一致，否则模型会“看错列”。
         from .feature_engineering import FeatureEngineer
         # 预测应使用最新数据：保留训练的 start_date 以保证窗口可用，但忽略 end_date
         # 统一选择开始日期：优先 metadata.start_date 其后 meta.date_range.start，再到 feature_config.start_date
@@ -558,7 +565,8 @@ def predict_next_value(request):
             return Response({'error': '无法对齐最新数据，请检查各符号是否有最新数据'}, status=status.HTTP_400_BAD_REQUEST)
 
         feature_names = getattr(model, 'feature_names', []) or []
-        # 判断是否为方向（二分类）模型：依据元信息与特征命名
+        # 判断是否为方向（二分类）模型：依据元信息与特征命名。
+        # 这是为了兼容不同历史版本保存下来的模型文件。
         is_direction = bool(
             (meta.get('decision_threshold') is not None) or
             (meta.get('label_threshold') is not None or meta.get('label_value') is not None) or
@@ -566,7 +574,7 @@ def predict_next_value(request):
         )
 
         if is_direction:
-            # 构建与训练一致的“收益率派生特征”矩阵，仅保留模型使用的列
+            # 构建与训练一致的“收益率派生特征”矩阵，仅保留模型使用的列。
             ret = aligned_df.pct_change()
             X = pd.DataFrame(index=aligned_df.index)
             for name in feature_names:
@@ -588,7 +596,7 @@ def predict_next_value(request):
                 except Exception:
                     X[name] = np.nan
 
-            # 取最近一条“完整特征”记录（不再以 0 填充，避免失真）
+            # 取最近一条“完整特征”记录（不再以 0 填充，避免失真）。
             Xf = X[feature_names]
             Xf_complete = Xf.dropna()
             if Xf_complete.empty:
@@ -623,7 +631,7 @@ def predict_next_value(request):
             predict_date = predict_ts.strftime('%Y-%m-%d')
             y_hat = decision  # 为兼容前端旧字段
         else:
-            # 回归模型：沿用原通用特征工程流水线
+            # 回归模型：沿用原通用特征工程流水线，构造当前最新一行输入。
             engineer = FeatureEngineer(aligned_df)
             if feature_config.get('add_lags', True):
                 engineer.add_lag_features(lags=feature_config.get('lags', [1, 2, 3, 5, 7]))
@@ -658,7 +666,7 @@ def predict_next_value(request):
             predict_ts = feature_df.index[-1] + timedelta(days=horizon)
             predict_date = predict_ts.strftime('%Y-%m-%d')
 
-        # 落库预测记录
+        # 落库预测记录，方便之后在后台或接口中追溯模型预测历史。
         db_saved = False
         try:
             # 查找对应的 ModelRun
@@ -726,6 +734,7 @@ def list_models(request):
     GET /api/ml/models/
     """
     try:
+        # 模型文件统一保存在 DjangoProject/models 下，后缀为 .joblib。
         models_dir = 'models'
         
         if not os.path.exists(models_dir):

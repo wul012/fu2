@@ -18,6 +18,7 @@ class BaseCollector:
     """数据采集基类"""
     
     def __init__(self, source_name: str):
+        # 所有具体采集器都会先确保 DataSource 表中存在对应数据源记录。
         self.source_name = source_name
         self.source = None
         self._init_source()
@@ -66,6 +67,7 @@ class YFinanceCollector(BaseCollector):
         :param end_date: 结束日期 YYYY-MM-DD
         :return: (记录数, 日志)
         """
+        # symbols 为空时默认采集预设列表；前端也可以只传几个符号。
         if symbols is None:
             symbols = list(self.SYMBOLS.keys())
         
@@ -79,6 +81,7 @@ class YFinanceCollector(BaseCollector):
         
         for symbol in symbols:
             try:
+                # 每个 symbol 独立采集，某一个失败不会阻断其他符号。
                 records = self._collect_symbol(symbol, start_date, end_date)
                 total_records += records
                 logs.append(f"{symbol}: {records} records")
@@ -93,6 +96,7 @@ class YFinanceCollector(BaseCollector):
     def _collect_symbol(self, symbol: str, start_date: str, end_date: str) -> int:
         """采集单个符号的数据"""
         # 获取或创建指标
+        # Indicator 描述这个符号是什么类别；TimeSeries 描述这个具体序列。
         symbol_info = self.SYMBOLS.get(symbol, {'name': symbol, 'category': 'index'})
         indicator, _ = Indicator.objects.get_or_create(
             code=symbol,
@@ -111,7 +115,7 @@ class YFinanceCollector(BaseCollector):
             defaults={'name': symbol_info['name']}
         )
         
-        # 从 yfinance 获取数据
+        # 从 yfinance 获取 OHLCV 数据：Open/High/Low/Close/Volume。
         ticker = yf.Ticker(symbol)
         df = ticker.history(start=start_date, end=end_date, auto_adjust=False)
         
@@ -119,7 +123,8 @@ class YFinanceCollector(BaseCollector):
             logger.warning(f"No data returned for {symbol}")
             return 0
         
-        # 批量插入或更新数据
+        # 批量插入或更新数据。
+        # update_or_create 可以让重复采集同一日期时变成“更新”而不是报唯一键冲突。
         records = 0
         for date, row in df.iterrows():
             date_obj = date.date()
@@ -139,7 +144,7 @@ class YFinanceCollector(BaseCollector):
             )
             records += 1
         
-        # 更新时间序列元信息
+        # 更新时间序列元信息，前端符号列表会读取这些字段展示数据范围。
         series.start_date = df.index.min().date()
         series.end_date = df.index.max().date()
         series.data_count = records
@@ -204,6 +209,7 @@ class WorldBankCollector(BaseCollector):
                           start_year: int, end_year: int) -> int:
         """采集单个指标数据"""
         # 构建API URL
+        # World Bank 接口按国家 + 指标查询，返回 JSON 数组。
         url = f"{self.BASE_URL}/country/{country_code}/indicator/{indicator_code}"
         params = {
             'format': 'json',
@@ -244,7 +250,7 @@ class WorldBankCollector(BaseCollector):
             defaults={'name': f"{country_code} - {indicator_info['name']}"}
         )
         
-        # 插入数据
+        # World Bank 多是年度数据，这里统一用每年的 12-31 作为日期索引。
         records = 0
         for item in data[1]:
             if item['value'] is None:
@@ -279,7 +285,7 @@ def run_collection_task(source_type: str, parameters: Dict) -> ETLRun:
     :param parameters: 采集参数
     :return: ETLRun 任务记录
     """
-    # 创建任务记录
+    # 先创建任务记录，即使后续采集失败，也能在 ETLRun 中看到失败原因。
     etl_run = ETLRun.objects.create(
         task_type='collect',
         status='running',
@@ -288,7 +294,7 @@ def run_collection_task(source_type: str, parameters: Dict) -> ETLRun:
     )
     
     try:
-        # 根据类型选择采集器
+        # 根据 source_type 选择采集器；新增数据源时通常从这里扩展。
         if source_type == 'yfinance':
             collector = YFinanceCollector('Yahoo Finance')
             records, log = collector.collect(**parameters)
@@ -298,7 +304,7 @@ def run_collection_task(source_type: str, parameters: Dict) -> ETLRun:
         else:
             raise ValueError(f"Unknown source type: {source_type}")
         
-        # 更新任务状态
+        # 采集成功后写入处理条数和日志，供前端展示“采集结果”。
         etl_run.status = 'success'
         etl_run.records_processed = records
         etl_run.log = log
@@ -309,7 +315,7 @@ def run_collection_task(source_type: str, parameters: Dict) -> ETLRun:
         logger.info(f"Collection task completed: {records} records")
         
     except Exception as e:
-        # 记录错误
+        # 采集失败也要保存任务状态，方便排查外部接口、网络或参数问题。
         etl_run.status = 'failed'
         etl_run.error_message = str(e)
         etl_run.end_time = timezone.now()

@@ -25,6 +25,7 @@ class DataCleaner:
     def load_data(self) -> pd.DataFrame:
         """加载数据到 DataFrame"""
         try:
+            # 从数据库取出指定 symbol 的时间序列，并转成 pandas DataFrame 便于分析。
             self.series = TimeSeries.objects.get(symbol=self.symbol)
             data_points = TimeSeriesData.objects.filter(
                 series=self.series
@@ -36,7 +37,7 @@ class DataCleaner:
                 self.df['date'] = pd.to_datetime(self.df['date'])
                 self.df.set_index('date', inplace=True)
                 
-                # 转换为float
+                # Decimal/数据库字段不方便直接做 numpy/pandas 计算，统一转成 float。
                 for col in ['value', 'open_value', 'close_value', 'high_value', 'low_value']:
                     if col in self.df.columns:
                         self.df[col] = pd.to_numeric(self.df[col], errors='coerce')
@@ -62,6 +63,7 @@ class DataCleaner:
         initial_rows = len(self.df)
         missing_before = self.df.isnull().sum().sum()
         
+        # 金融时间序列常用前向填充，因为缺失日期通常可以沿用上一期可见值。
         if method == 'ffill':
             # 向前填充
             self.df = self.df.ffill()
@@ -226,6 +228,8 @@ def align_multiple_series(symbols: list, start_date=None, end_date=None) -> pd.D
     :param end_date: 结束日期
     :return: 对齐后的 DataFrame
     """
+    # 返回结果的形状大致是：
+    # date index | USDCNY=X | DX-Y.NYB | GC=F | ...
     dfs = []
     
     for symbol in symbols:
@@ -241,7 +245,7 @@ def align_multiple_series(symbols: list, start_date=None, end_date=None) -> pd.D
     if not dfs:
         return pd.DataFrame()
     
-    # 合并所有数据框 - 使用outer join保留更多数据
+    # 合并所有数据框 - 使用 outer join 保留更多日期，再通过填充补齐缺失。
     aligned_df = pd.concat(dfs, axis=1, join='outer')
     
     # 日期过滤
@@ -250,7 +254,7 @@ def align_multiple_series(symbols: list, start_date=None, end_date=None) -> pd.D
     if end_date:
         aligned_df = aligned_df[aligned_df.index <= pd.to_datetime(end_date)]
     
-    # 前向填充缺失值
+    # 前向填充 + 后向填充可以处理不同序列起止日期不完全一致的问题。
     aligned_df = aligned_df.ffill()
     # 后向填充剩余缺失值
     aligned_df = aligned_df.bfill()
@@ -335,6 +339,7 @@ def get_clean_data(symbol: str, days: int = 180) -> pd.DataFrame:
     """
     from datetime import datetime, timedelta
     
+    # 回测优先使用本地数据库数据；本地没有时再尝试在线拉取，增强演示可用性。
     cleaner = DataCleaner(symbol)
     df = cleaner.load_data()
     

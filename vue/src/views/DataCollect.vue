@@ -7,6 +7,7 @@ const activeTab = ref('yfinance')
 const loading = ref(false)
 
 // YFinance 表单
+// reactive 适合表单对象：模板中 v-model 修改字段时会自动触发页面更新。
 const yfinanceForm = reactive({
   symbols: ['USDCNY=X'],
   start_date: '',
@@ -59,6 +60,7 @@ const submitYFinance = async () => {
     return
   }
 
+  // loading 用于禁用按钮并显示加载态，防止用户重复点击。
   loading.value = true
   try {
     const data = await collectData({
@@ -111,6 +113,7 @@ const submitWorldBank = async () => {
 
 // 初始化日期（默认最近一年）
 const initDates = () => {
+  // 日期选择器需要 YYYY-MM-DD 字符串，toISOString 后截取日期部分即可。
   const end = new Date()
   const start = new Date()
   start.setFullYear(start.getFullYear() - 1)
@@ -127,6 +130,7 @@ const handleClearSelectedData = async () => {
     return
   }
   try {
+    // 危险操作先弹确认框，避免误删数据库中的时序数据。
     await ElMessageBox.confirm(`将清空以下符号的全部时序数据：\n${yfinanceForm.symbols.join(', ')}`, '确认清空', { type: 'warning' })
   } catch (_) { return }
   clearing.selected = true

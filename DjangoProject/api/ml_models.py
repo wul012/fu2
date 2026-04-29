@@ -50,6 +50,7 @@ class MLModel:
     
     def _init_model(self):
         """初始化具体模型"""
+        # 这里把字符串 model_type 映射到 sklearn/xgboost 的具体模型类。
         if self.model_type == 'ridge':
             alpha = self.kwargs.get('alpha', 1.0)
             self.model = Ridge(alpha=alpha, random_state=42)
@@ -100,18 +101,18 @@ class MLModel:
         :param test_size: 测试集比例
         :return: X_train, X_test, y_train, y_test
         """
-        # 分离特征和目标
+        # 分离特征和目标：X 是输入变量，y 是模型要预测的答案。
         X = df.drop(columns=[target_col])
         y = df[target_col]
         
         self.feature_names = X.columns.tolist()
         
-        # 分割数据
+        # 时间序列不能随机打乱，因此 shuffle=False，保持历史在前、未来在后。
         X_train, X_test, y_train, y_test = train_test_split(
             X, y, test_size=test_size, random_state=42, shuffle=False
         )
         
-        # 标准化
+        # 标准化只用训练集 fit，再 transform 测试集，避免测试信息泄漏。
         X_train_scaled = self.scaler.fit_transform(X_train)
         X_test_scaled = self.scaler.transform(X_test)
         
@@ -262,7 +263,7 @@ def train_model_pipeline(feature_df: pd.DataFrame, config: dict) -> dict:
     target_col = config.get('target_col', 'target')
     test_size = config.get('test_size', 0.2)
     
-    # 创建模型
+    # 创建模型对象；后续流程固定为：准备数据 -> 调参 -> 训练 -> 评估 -> 保存。
     model_kwargs = config.get('model_params', {})
     model = MLModel(model_type=model_type, **model_kwargs)
 
@@ -274,6 +275,7 @@ def train_model_pipeline(feature_df: pd.DataFrame, config: dict) -> dict:
     )
 
     # ===== 简单超参搜索（基于 TimeSeriesSplit 的 CV）=====
+    # TimeSeriesSplit 会按时间向前滚动验证，比普通 KFold 更适合时序任务。
     try:
         Xcv = X_train  # 已标准化
         ycv = y_train
@@ -341,7 +343,7 @@ def train_model_pipeline(feature_df: pd.DataFrame, config: dict) -> dict:
     # 特征重要性
     feature_importance = model.get_feature_importance()
     
-    # 保存模型
+    # 保存模型时同时保存 scaler、feature_names、metadata，这样预测时能复用同样流程。
     model_path = config.get('model_path', f'/tmp/model_{model_type}.joblib')
     model.save_model(model_path, metadata=config.get('meta'))
     

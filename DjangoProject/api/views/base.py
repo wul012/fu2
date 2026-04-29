@@ -22,6 +22,8 @@ from ..serializers import (
 
 def health(request):
     """健康检查"""
+    # 这个接口通常给前端、Docker healthcheck、部署平台使用：
+    # 只要返回 ok=True，就说明 Django 进程至少能正常响应请求。
     return JsonResponse({
         "ok": True,
         "service": "finlab-api",
@@ -30,6 +32,7 @@ def health(request):
 
 
 class StandardResultsSetPagination(PageNumberPagination):
+    # DRF 分页器：用于列表接口，防止一次返回过多数据拖慢前端和数据库。
     page_size = 100
     page_size_query_param = 'page_size'
     max_page_size = 1000
@@ -37,6 +40,7 @@ class StandardResultsSetPagination(PageNumberPagination):
 
 class DataSourceViewSet(viewsets.ModelViewSet):
     """数据源管理"""
+    # ModelViewSet 会自动提供 list/retrieve/create/update/delete 等 REST 操作。
     queryset = DataSource.objects.all()
     serializer_class = DataSourceSerializer
 
@@ -47,6 +51,7 @@ class IndicatorViewSet(viewsets.ModelViewSet):
     serializer_class = IndicatorSerializer
     
     def get_queryset(self):
+        # get_queryset 会在每次请求时执行，因此可以根据 URL 查询参数动态过滤。
         queryset = super().get_queryset()
         category = self.request.query_params.get('category', None)
         source = self.request.query_params.get('source', None)
@@ -76,6 +81,7 @@ class TimeSeriesViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['get'])
     def data(self, request, pk=None):
         """获取时间序列的数据点"""
+        # @action(detail=True) 会额外生成 /api/series/<id>/data/ 这样的子接口。
         series = self.get_object()
         start_date = request.query_params.get('start_date', None)
         end_date = request.query_params.get('end_date', None)
@@ -99,6 +105,7 @@ class TimeSeriesViewSet(viewsets.ModelViewSet):
 
 class ETLRunViewSet(viewsets.ReadOnlyModelViewSet):
     """ETL 任务记录"""
+    # ReadOnlyModelViewSet 只提供查看能力，不允许前端直接创建或修改运行日志。
     queryset = ETLRun.objects.all().order_by('-created_at')
     serializer_class = ETLRunSerializer
     pagination_class = StandardResultsSetPagination
@@ -115,4 +122,3 @@ class ModelRunViewSet(viewsets.ReadOnlyModelViewSet):
     filter_backends = [DjangoFilterBackend, OrderingFilter]
     filterset_fields = ['algorithm', 'task_type', 'status']
     ordering_fields = ['start_time', 'created_at']
-

@@ -1,5 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
+// routes 是“地址 -> 页面组件”的映射表。
+// 例如访问 /collect 时，Vue Router 会加载 views/DataCollect.vue。
 const routes = [
   {
     path: '/',
@@ -63,12 +65,15 @@ const routes = [
 ]
 
 const router = createRouter({
+  // createWebHistory 使用浏览器正常路径，不带 #。
+  // 生产部署时 Nginx 需要把前端路径回退到 index.html。
   history: createWebHistory(),
   routes
 })
 
 // 路由守卫 - 设置页面标题
 router.beforeEach((to, from, next) => {
+  // 每次切换页面时，根据路由 meta.title 更新浏览器标签页标题。
   if (to.meta.title) {
     document.title = `${to.meta.title} - FinLab`
   }

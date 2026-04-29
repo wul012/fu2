@@ -8,6 +8,7 @@ import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial'
 import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry'
 import axios from 'axios'
 
+// 3D 魔方页面同时调用数据接口和 AI 接口，因此这里使用后端 API 根地址。
 const API_BASE = 'http://127.0.0.1:8000/api'
 
 // 状态管理
@@ -85,6 +86,7 @@ const availableModels = [
 
 // 实时统计数据 - 使用筛选后的数据，确保与魔方显示匹配
 const currentStats = computed(() => {
+  // computed 会缓存结果；只有依赖的 cubeData/filteredData 变化时才重新计算。
   const filtered = filteredData.value
   if (!filtered.data.length || currentTimeIndex.value < 0) {
     return { avgChange: 0, maxGain: 0, maxLoss: 0, volatility: 0 }
@@ -114,6 +116,7 @@ const currentStats = computed(() => {
 
 // 筛选后的数据
 const filteredData = computed(() => {
+  // 根据 selectedSymbols 过滤 3D 图中显示的序列。
   if (selectedSymbols.value.length === 0) {
     return cubeData.value
   }
@@ -142,6 +145,7 @@ const currentDate = computed(() => cubeData.value.dates[currentTimeIndex.value] 
 const loadData = async () => {
   loading.value = true
   try {
+    // 后端返回的数据结构是 { dates, symbols, data }，data 是二维数组。
     const res = await axios.get(`${API_BASE}/cube/3d-data/`, {
       params: {
         days: uiControls.value.days,
@@ -180,7 +184,7 @@ const analyzeData = async () => {
   aiResponse.value = ''
   aiDisplayText.value = ''
   
-  // 计算数据摘要
+  // 计算数据摘要；后端 AI 接口只需要摘要，不需要完整 3D 原始数据。
   const allChanges = cubeData.value.data.flatMap(symbolData => 
     symbolData.map(d => d?.change_pct || 0).filter(c => c !== 0)
   )
@@ -234,6 +238,7 @@ const analyzeData = async () => {
 
 // 打字机效果
 const typewriterEffect = (text) => {
+  // 打字机效果只影响展示，不改变原始 AI 响应文本。
   aiDisplayText.value = ''
   let index = 0
   const speed = 20  // 每个字符的间隔（毫秒）
@@ -285,6 +290,7 @@ const generateLocalAnalysis = (avgChange, volatility, best, worst, anomalies) =>
 const askQuestion = async () => {
   if (!userQuestion.value.trim() || aiAnalyzing.value) return
   
+  // 用户问题会和当前数据上下文、最近对话历史一起发给后端。
   const question = userQuestion.value.trim()
   userQuestion.value = ''
   
@@ -403,6 +409,7 @@ const exportCurrentData = () => {
 const initThreeJS = () => {
   if (!chartRef.value) return
   
+  // Three.js 初始化只做一次：创建场景、相机、渲染器、灯光和交互控制器。
   const container = chartRef.value
   const width = container.clientWidth
   const height = container.clientHeight
@@ -899,6 +906,7 @@ const renderChart = () => {
     barGroup = null
   }
   
+  // 渲染时把后端数据归一化到固定的 3D 坐标范围内。
   const { dates, symbols, data: rawData } = filteredData.value
   
   if (!dates.length || !symbols.length) return
@@ -1209,6 +1217,7 @@ const renderChart = () => {
 
 // 时间轴控制 - 播放和旋转完全独立（同一动画循环）
 const playTimeline = () => {
+  // 时间轴播放会不断推进 currentTimeIndex，让历史数据逐步高亮。
   if (isPlaying.value) {
     pauseTimeline()
     return
@@ -1390,6 +1399,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  // 页面离开时清理 WebGL、计时器和事件监听，避免占用 GPU/内存。
   cleanup()
   window.removeEventListener('resize', handleResize)
   // 清理鼠标事件监听

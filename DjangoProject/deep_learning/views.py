@@ -38,6 +38,8 @@ def train_lstm(request):
     }
     """
     try:
+        # 深度学习训练参数来自前端“AI决策流”页面。
+        # symbols 是输入序列，target_symbol 是要预测方向的目标。
         symbols = request.data.get('symbols', ['USDCNY=X', 'DX-Y.NYB'])
         target_symbol = request.data.get('target_symbol', 'USDCNY=X')
         user_config = request.data.get('config', {})
@@ -48,6 +50,7 @@ def train_lstm(request):
         # 使用更长的历史数据（10年）
         start_date = '2015-01-01'
             
+        # 这里把前端传来的配置和后端推荐默认值合并成完整训练配置。
         config = {
             'symbols': symbols,
             'target_symbol': target_symbol,
@@ -72,7 +75,8 @@ def train_lstm(request):
         ensemble_runs = config.get('ensemble_runs', 1)
         logger.info(f"开始训练 LSTM: {target_symbol}, 集成次数: {ensemble_runs}")
         
-        # 集成训练：多次训练取最优
+        # 集成训练：多次训练取最优。
+        # 神经网络训练带随机性，多跑几次再选 F1 最好的模型更稳定。
         best_result = None
         best_f1 = -1
         all_model_paths = []  # 记录所有模型路径
@@ -128,7 +132,7 @@ def list_models(request):
     GET /api/dl/models/
     """
     try:
-        # 调试信息
+        # 调试信息会一起返回给前端，方便确认模型目录是否正确。
         import os
         debug_path = DL_MODELS_DIR
         debug_exists = os.path.exists(debug_path)
@@ -213,6 +217,7 @@ def predict(request):
     }
     """
     try:
+        # model_path 是 .pt 文件路径，通常来自 /api/dl/models/ 返回的列表。
         model_path = request.data.get('model_path')
         
         if not model_path:
@@ -225,6 +230,7 @@ def predict(request):
                 'error': f'模型不存在: {model_path}'
             }, status=status.HTTP_404_NOT_FOUND)
         
+        # ModelExplainer 负责加载 PyTorch 模型，并生成预测和可视化所需解释数据。
         explainer = ModelExplainer(model_path)
         result = explainer.predict_with_explanation()
         
@@ -248,6 +254,7 @@ def explain(request):
     }
     """
     try:
+        # explain 和 predict 目前使用同一套底层逻辑，只是前端用于不同展示区域。
         model_path = request.data.get('model_path')
         
         if not model_path:
@@ -280,6 +287,7 @@ def get_network_structure(request, model_name):
     GET /api/dl/structure/<model_name>/
     """
     try:
+        # 根据模型名拼出实际文件路径，再从保存文件中解析网络结构。
         model_path = os.path.join(DL_MODELS_DIR, f"{model_name}.pt")
         
         if not os.path.exists(model_path):

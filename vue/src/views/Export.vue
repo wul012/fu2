@@ -14,6 +14,7 @@ const exportForm = reactive({
   includeStatistics: true
 })
 
+// 导出格式决定调用哪个后端接口：PDF 走报告生成，其他格式走时序导出。
 const exportFormats = [
   { value: 'csv', label: 'CSV 文件', icon: 'Document', description: 'Excel 兼容格式', color: '#409EFF' },
   { value: 'xlsx', label: 'Excel 文件', icon: 'DocumentCopy', description: 'Excel 工作簿', color: '#67C23A' },
@@ -64,6 +65,7 @@ const loadSymbols = async () => {
 const loadExports = async () => {
   loadingList.value = true
   try {
+    // 列表查询支持格式、符号、关键词、创建时间和分页。
     const [cs, ce] = Array.isArray(exportFilters.createdRange) && exportFilters.createdRange.length === 2
       ? exportFilters.createdRange
       : [undefined, undefined]
@@ -91,6 +93,7 @@ const handleExport = async () => {
     return
   }
   
+  // undefined 字段不会出现在最终 JSON 中，后端会按“不限制日期”处理。
   const start = exportForm.startDate || undefined
   const end = exportForm.endDate || undefined
 
@@ -185,6 +188,7 @@ const formatTime = (ts) => {
 
 // 下载文件
 const handleDownload = (row) => {
+  // 下载接口返回文件流，直接让浏览器打开对应 URL 即可触发下载。
   window.open(`/api/export/download/?id=${row.id}`, '_blank')
 }
 

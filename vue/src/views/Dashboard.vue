@@ -6,6 +6,7 @@ const loading = ref(true)
 const healthStatus = ref(null)
 const symbols = ref([])
 const recentTasks = ref([])
+// 仪表盘统计值集中放在一个对象里，模板可以直接读取 stats.xxx。
 const stats = ref({
   totalSymbols: 0,
   totalRecords: 0,
@@ -16,17 +17,17 @@ const stats = ref({
 const loadDashboardData = async () => {
   loading.value = true
   try {
-    // 健康检查
+    // 健康检查：确认后端服务是否可访问。
     const health = await checkHealth()
     healthStatus.value = health
 
-    // 获取符号列表
+    // 获取符号列表：用于统计已采集的序列数量和总数据点数。
     const symbolsData = await getSymbols()
     symbols.value = symbolsData.symbols || []
     stats.value.totalSymbols = symbols.value.length
     stats.value.totalRecords = symbols.value.reduce((sum, s) => sum + (s.data_count || 0), 0)
 
-    // 获取最近的ETL任务
+    // 获取最近的 ETL 任务：展示最近的数据采集/清洗运行记录。
     const tasksData = await getETLRuns({ page_size: 10 })
     recentTasks.value = tasksData.results || []
     stats.value.successTasks = recentTasks.value.filter(t => t.status === 'success').length
@@ -39,6 +40,7 @@ const loadDashboardData = async () => {
 }
 
 const formatDate = (dateString) => {
+  // 后端返回 ISO 时间字符串，前端统一格式化成本地可读时间。
   return new Date(dateString).toLocaleString('zh-CN')
 }
 
@@ -53,6 +55,7 @@ const getStatusType = (status) => {
 }
 
 onMounted(() => {
+  // onMounted 在组件首次进入页面后执行，适合发起首屏数据请求。
   loadDashboardData()
 })
 </script>

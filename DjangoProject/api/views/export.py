@@ -31,6 +31,7 @@ def export_timeseries_data(request):
     }
     返回: { id, file_name, file_path, file_size, file_url }
     """
+    # 前端通过 POST JSON 传入导出参数，symbol 是唯一必填项。
     symbol = request.data.get('symbol')
     start_date = request.data.get('start_date')
     end_date = request.data.get('end_date')
@@ -43,7 +44,7 @@ def export_timeseries_data(request):
         return Response({'error': f'暂不支持的导出格式: {fmt}'}, status=status.HTTP_400_BAD_REQUEST)
 
     try:
-        # 查询数据
+        # 查询数据：先找到 TimeSeries，再查它下面的 TimeSeriesData。
         try:
             series = TimeSeries.objects.get(symbol=symbol)
         except TimeSeries.DoesNotExist:
@@ -60,7 +61,7 @@ def export_timeseries_data(request):
         if not rows:
             return Response({'error': '所选范围内无数据'}, status=status.HTTP_400_BAD_REQUEST)
 
-        # 转 DataFrame
+        # 转 DataFrame 后再导出，pandas 对 CSV/XLSX/JSON 都有成熟支持。
         df = pd.DataFrame(rows)
         df['date'] = pd.to_datetime(df['date']).dt.strftime('%Y-%m-%d')
         if include_metadata:
@@ -68,7 +69,7 @@ def export_timeseries_data(request):
             df.insert(1, 'name', series.name)
             df.insert(2, 'category', series.indicator.category)
 
-        # 输出目录
+        # 输出目录统一放在 exports/，下载和删除接口也只允许操作这个目录。
         out_dir = 'exports'
         os.makedirs(out_dir, exist_ok=True)
         ts = datetime.now().strftime('%Y%m%d_%H%M%S')
@@ -117,7 +118,7 @@ def export_timeseries_data(request):
 
         file_size = os.path.getsize(file_path)
 
-        # 记录导出
+        # 记录导出任务，前端“导出列表”就是读 Export 表。
         exp = Export.objects.create(
             export_type=fmt,
             file_name=file_name,
@@ -146,6 +147,7 @@ def export_timeseries_data(request):
 @api_view(['GET'])
 def list_exports(request):
     """导出记录列表（支持过滤与分页）"""
+    # 这里手动分页，而不是使用 DRF ViewSet，便于返回前端想要的字段结构。
     qs = Export.objects.all().order_by('-created_at')
 
     # 过滤条件
@@ -200,6 +202,7 @@ def download_export(request):
         if exp_id:
             exp = Export.objects.get(id=exp_id)
             path = exp.file_path
+        # 安全保护：只允许下载 exports/ 下的文件，防止用户构造路径读其他文件。
         norm = os.path.normpath(path).replace('\\', '/')
         if not norm.startswith('exports/'):
             return Response({'error': '仅允许下载 exports/ 目录下的文件'}, status=status.HTTP_400_BAD_REQUEST)
@@ -226,6 +229,7 @@ def delete_export(request):
         if exp_id:
             exp = Export.objects.get(id=exp_id)
             path = exp.file_path
+        # 删除文件也同样限制在 exports/ 目录内。
         norm = os.path.normpath(path).replace('\\', '/')
         if not norm.startswith('exports/'):
             return Response({'error': '仅允许删除 exports/ 目录下的文件'}, status=status.HTTP_400_BAD_REQUEST)
@@ -304,7 +308,7 @@ def generate_pdf_report(request):
         file_name = f"report_{series.symbol.replace('=', '').replace('/', '-')}{date_part}_{ts}.pdf"
         file_path = os.path.join(out_dir, file_name)
 
-        # 生成PDF报告
+        # 生成 PDF 的排版细节放在 report_generator.py，视图层只准备数据和路径。
         generate_timeseries_report(df, series_info, file_path)
 
         # 获取文件大小

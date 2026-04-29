@@ -18,9 +18,11 @@ def run_backtest_api(request):
         days: 回测天数
         params: 策略参数
     """
+    # 回测逻辑较独立，延迟导入可以让普通 API 启动更轻。
     from ..backtest import run_backtest
     
     try:
+        # 前端可以只传少量参数，其余使用适合演示的默认值。
         data = request.data
         symbol = data.get('symbol', 'USDCNY=X')
         strategy = data.get('strategy', 'ma_cross')
@@ -53,9 +55,11 @@ def run_monte_carlo_api(request):
         history_days: 历史数据天数（用于计算波动率）
         simulations: 模拟次数
     """
+    # 蒙特卡洛用于模拟未来价格路径，核心实现也放在 backtest.py。
     from ..backtest import run_monte_carlo
     
     try:
+        # threshold 表示判断涨跌概率时使用的收益率阈值。
         data = request.data
         symbol = data.get('symbol', 'USDCNY=X')
         days = data.get('days', 5)

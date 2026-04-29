@@ -28,12 +28,14 @@ def collect_data(request):
         }
     }
     """
+    # 先校验请求格式，避免把缺字段或非法 source_type 传进采集器。
     serializer = CollectionRequestSerializer(data=request.data)
     
     if not serializer.is_valid():
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
     
     try:
+        # 真正的外部数据拉取和落库逻辑在 collectors.py，视图层只负责收发 HTTP。
         etl_run = run_collection_task(
             source_type=serializer.validated_data['source_type'],
             parameters=serializer.validated_data['parameters']
@@ -59,6 +61,7 @@ def get_timeseries(request):
     查询时序数据
     GET /api/timeseries/?symbol=USDCNY=X&start_date=2023-01-01&end_date=2024-12-31
     """
+    # 查询参数来自 URL，例如 /api/timeseries/?symbol=USDCNY=X。
     symbol = request.query_params.get('symbol')
     
     if not symbol:
@@ -74,6 +77,7 @@ def get_timeseries(request):
     start_date = request.query_params.get('start_date')
     end_date = request.query_params.get('end_date')
     
+    # QuerySet 是 Django 的懒查询对象；后续 filter/order_by 会不断叠加 SQL 条件。
     queryset = TimeSeriesData.objects.filter(series=series)
     
     if start_date:
@@ -82,6 +86,7 @@ def get_timeseries(request):
         queryset = queryset.filter(date__lte=end_date)
     
     queryset = queryset.order_by('date')
+    # many=True 表示把多行 TimeSeriesData 序列化成数组。
     data_points = TimeSeriesDataSimpleSerializer(queryset, many=True).data
     
     return Response({
@@ -97,6 +102,7 @@ def get_timeseries(request):
 @api_view(['GET'])
 def get_available_symbols(request):
     """获取所有可用的符号列表"""
+    # select_related 会顺带查出 indicator，减少循环里访问外键时的额外 SQL。
     series_list = TimeSeries.objects.filter(is_active=True).select_related('indicator')
     
     symbols = []
@@ -117,6 +123,7 @@ def get_available_symbols(request):
 @api_view(['POST'])
 def clear_timeseries_data(request):
     """清空采集的时序数据，可选按符号清空"""
+    # symbols 为空时表示清空全部；传列表时只清空指定符号。
     symbols = request.data.get('symbols')
     try:
         if symbols and isinstance(symbols, list):
@@ -146,6 +153,7 @@ def delete_timeseries_range(request):
     POST /api/data/delete-timeseries-range/
     { "symbols": ["USDCNY=X"], "start_date": "2023-01-01", "end_date": "2024-12-31" }
     """
+    # 这个接口比 clear_timeseries_data 更细，可按符号和日期范围删除部分数据。
     symbols = request.data.get('symbols') or []
     start_date = request.data.get('start_date')
     end_date = request.data.get('end_date')
@@ -166,7 +174,7 @@ def delete_timeseries_range(request):
 
         deleted = qs_data.delete()
 
-        # 更新每个序列的统计字段
+        # 删除数据点后，需要同步更新 TimeSeries 上的统计字段，否则前端会显示旧范围。
         for s in qs_series:
             remaining = TimeSeriesData.objects.filter(series=s)
             if remaining.exists():
@@ -190,6 +198,7 @@ def delete_timeseries_range(request):
 @api_view(['POST'])
 def clear_etl_runs(request):
     """清空或按ID删除采集记录（ETLRun）"""
+    # 只删除任务日志，不删除已经采集到的 TimeSeriesData。
     ids = request.data.get('ids')
     try:
         if ids and isinstance(ids, list):

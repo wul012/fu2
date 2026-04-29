@@ -6,6 +6,7 @@ import request from '../utils/request'
 
 // 训练模型
 export function trainModel(data) {
+  // 传统机器学习训练，后端对应 /api/ml/train/，模型保存为 .joblib。
   return request({
     url: '/ml/train/',
     method: 'post',
@@ -42,6 +43,7 @@ export function getFeatureImportance(path) {
 
 // 模型预测
 export function predictValue(data) {
+  // data 至少包含 model_path；后端会用模型保存的 metadata 重建特征。
   return request({
     url: '/ml/predict/',
     method: 'post',

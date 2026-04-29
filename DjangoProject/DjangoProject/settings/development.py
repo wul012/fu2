@@ -18,6 +18,7 @@ ALLOWED_HOSTS = ['localhost', '127.0.0.1', '[::1]']
 
 
 # Database - Development
+# 本地开发默认连接本机 MySQL。若你使用 Docker Compose，MYSQL_HOST 会被设置为 db。
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.mysql',
@@ -34,6 +35,7 @@ DATABASES = {
 
 
 # CORS - 开发环境允许所有源
+# 前端 Vite 默认跑在 5173，后端跑在 8000；开发阶段允许跨域可减少调试阻碍。
 CORS_ALLOW_ALL_ORIGINS = True
 
 # 开发环境禁用 HTTPS 要求
@@ -43,6 +45,7 @@ CSRF_COOKIE_SECURE = False
 
 
 # REST Framework - 开发环境放宽限制
+# 这里覆盖 base.py 的默认权限，让本地页面无需登录也能访问 API。
 REST_FRAMEWORK = {
     **REST_FRAMEWORK,
     'DEFAULT_PERMISSION_CLASSES': [
@@ -109,4 +112,3 @@ LOGGING = {
 
 
 print("[DEV] Using DEVELOPMENT settings")
-

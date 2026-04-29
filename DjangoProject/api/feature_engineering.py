@@ -25,6 +25,7 @@ class FeatureEngineer:
         :param columns: 要添加滞后的列，None表示所有数值列
         :param lags: 滞后期数列表
         """
+        # 滞后特征示例：今天预测时，可以使用昨天/前 5 天的价格作为输入。
         if columns is None:
             columns = self.df.select_dtypes(include=[np.number]).columns.tolist()
         
@@ -45,6 +46,7 @@ class FeatureEngineer:
         :param windows: 窗口大小列表
         :param features: 要计算的特征 ('mean', 'std', 'min', 'max', 'median')
         """
+        # 滚动窗口特征示例：过去 5 天均值、过去 20 天波动率。
         if columns is None:
             columns = self.df.select_dtypes(include=[np.number]).columns.tolist()
         
@@ -92,6 +94,7 @@ class FeatureEngineer:
         :param columns: 要计算的列
         :param periods: 变化周期列表
         """
+        # 百分比变化比原始价格更适合表达“涨跌幅”和动量。
         if columns is None:
             columns = self.df.select_dtypes(include=[np.number]).columns.tolist()
         
@@ -110,6 +113,7 @@ class FeatureEngineer:
         添加技术指标
         :param price_col: 价格列名
         """
+        # 技术指标只对价格类列有意义；列不存在时直接跳过，避免训练中断。
         if price_col not in self.df.columns:
             return self.feature_df
         
@@ -232,10 +236,12 @@ def create_target_variable(df: pd.DataFrame, target_col: str, horizon=1, target_
     :param target_type: 目标类型 ('continuous', 'direction', 'binary')
     :return: 包含目标变量的 DataFrame
     """
+    # target 是模型要学习的答案；horizon 表示预测未来几天/几期。
     result_df = df.copy()
     
     if target_type == 'continuous':
         # 连续值预测（如价格）
+        # shift(-horizon) 会把未来值挪到当前行，作为当前特征对应的标签。
         result_df['target'] = df[target_col].shift(-horizon)
     
     elif target_type == 'direction':
@@ -272,7 +278,7 @@ def build_feature_set(symbols: list, target_symbol: str, config: dict) -> pd.Dat
     """
     from .data_cleaning import align_multiple_series
     
-    # 对齐所有时间序列
+    # 对齐所有时间序列：不同市场有不同交易日，训练前必须整理成同一日期索引。
     aligned_df = align_multiple_series(
         symbols, 
         start_date=config.get('start_date'),
@@ -283,7 +289,7 @@ def build_feature_set(symbols: list, target_symbol: str, config: dict) -> pd.Dat
         logger.error("Failed to align time series")
         return pd.DataFrame()
     
-    # 特征工程
+    # 特征工程：在原始价格表上逐步追加 lag/rolling/pct_change/技术指标等列。
     engineer = FeatureEngineer(aligned_df)
     
     # 添加各类特征
@@ -312,7 +318,7 @@ def build_feature_set(symbols: list, target_symbol: str, config: dict) -> pd.Dat
     # 获取特征
     feature_df = engineer.get_features(drop_na=True)
     
-    # 创建目标变量
+    # 创建目标变量后，最后 horizon 行通常没有未来答案，会在 dropna 中删除。
     target_type = config.get('target_type', 'continuous')
     horizon = config.get('horizon', 1)
     feature_df = create_target_variable(feature_df, target_symbol, horizon=horizon, target_type=target_type)

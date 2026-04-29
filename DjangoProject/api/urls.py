@@ -34,7 +34,8 @@ from .ml_views import (
     delete_model,
 )
 
-# 创建路由器
+# DRF Router 会自动生成标准 REST 路径：
+# /api/sources/、/api/sources/<id>/、/api/series/ 等。
 router = DefaultRouter()
 router.register(r'sources', DataSourceViewSet, basename='datasource')
 router.register(r'indicators', IndicatorViewSet, basename='indicator')
@@ -47,6 +48,7 @@ urlpatterns = [
     path('health/', health, name='api-health'),
     
     # 数据采集
+    # collect/ 是前端“数据采集”页面的入口，会进一步调用 collectors.py。
     path('collect/', collect_data, name='collect-data'),
     path('data/clear-timeseries/', clear_timeseries_data, name='clear-timeseries-data'),
     path('data/clear-etl-runs/', clear_etl_runs, name='clear-etl-runs'),
@@ -59,6 +61,7 @@ urlpatterns = [
     path('export/delete/', delete_export, name='export-delete'),
     
     # 时序数据查询
+    # timeseries/ 返回图表可直接使用的日期和值数组。
     path('timeseries/', get_timeseries, name='get-timeseries'),
     
     # 符号列表
@@ -75,6 +78,7 @@ urlpatterns = [
     path('ai/chat/', ai_chat, name='ai-chat'),
     
     # 机器学习API
+    # ml/train/ 和 ml/predict/ 对应传统机器学习模型，不是 PyTorch LSTM。
     path('ml/train/', train_ml_model, name='ml-train'),
     path('ml/predict/', predict_next_value, name='ml-predict'),
     path('ml/models/', list_models, name='ml-list-models'),
@@ -83,6 +87,7 @@ urlpatterns = [
     path('ml/delete-model/', delete_model, name='ml-delete-model'),
     
     # 回测与模拟API
+    # backtest/ 是策略历史回测；monte-carlo/ 是未来路径概率模拟。
     path('backtest/', run_backtest_api, name='run-backtest'),
     path('monte-carlo/', run_monte_carlo_api, name='monte-carlo'),
     

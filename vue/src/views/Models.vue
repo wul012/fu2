@@ -39,6 +39,7 @@ const getSymbolLabelBySym = (sym) => {
 }
 
 // 训练表单
+// 这个表单最终会原样组装为 /api/ml/train/ 的请求体。
 const trainForm = reactive({
   symbols: ['USDCNY=X', 'DX-Y.NYB'],
   target_symbol: 'USDCNY=X',
@@ -85,6 +86,7 @@ const loadSymbols = async () => {
 
 const loadModels = async () => {
   try {
+    // 后端会扫描 DjangoProject/models 下的 .joblib 文件并返回元信息。
     const data = await getModels()
     models.value = data.models || []
   } catch (error) {
@@ -118,6 +120,7 @@ const handleTrain = async () => {
   loading.value = true
   
   try {
+    // Element Plus 输入框有时返回字符串，这里统一转成数字数组。
     const normalizeNumberList = (v) => {
       if (Array.isArray(v)) return v.map((n) => Number(n)).filter((n) => !Number.isNaN(n))
       if (typeof v === 'string') {
@@ -139,6 +142,7 @@ const handleTrain = async () => {
     }
     // start_date 和 end_date 已经在 trainForm.config 中，无需额外处理
 
+    // 目标变量也必须出现在特征数据中；Set 用来去重。
     const symbolsUnique = Array.from(new Set([...trainForm.symbols, trainForm.target_symbol]))
     const data = await trainModel({
       symbols: symbolsUnique,
@@ -205,6 +209,7 @@ const handleTrain = async () => {
 // 查看模型详情
 const viewModelDetails = async (model) => {
   try {
+    // 详情和特征重要性分两个接口取，详情负责模型元信息，重要性负责图表数据。
     const data = await getModelInfo(model.path)
     selectedModel.value = { ...model, ...data }
     
@@ -244,6 +249,7 @@ const handlePredict = async () => {
   }
   predicting.value = true
   try {
+    // 预测时只传 model_path；目标 symbol、特征列表等从模型 metadata 中读取。
     const res = await predictValue({ model_path: selectedModel.value.path })
     predictResult.value = res
     ElMessage.success('预测完成')
@@ -324,6 +330,7 @@ const renderImportanceChart = () => {
   
   importanceChart = echarts.init(chartDom)
   
+  // 图表只展示前 20 个特征，避免标签过多挤在一起。
   const features = Object.keys(featureImportance.value).slice(0, 20)
   const values = features.map(f => featureImportance.value[f])
   

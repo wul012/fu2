@@ -42,6 +42,7 @@ class BacktestEngine:
             short_window: 短期均线周期
             long_window: 长期均线周期
         """
+        # 均线交叉策略：短均线上穿长均线买入，下穿卖出。
         df = self.data.copy()
         df['ma_short'] = df['close'].rolling(short_window).mean()
         df['ma_long'] = df['close'].rolling(long_window).mean()
@@ -54,6 +55,7 @@ class BacktestEngine:
         equity = []
         trades = []
         
+        # 逐日遍历历史价格，模拟真实交易中“每天只看当日及过去信息”的过程。
         for i, row in df.iterrows():
             date = row['date'] if 'date' in row else i
             price = row['close']
@@ -105,7 +107,7 @@ class BacktestEngine:
         """
         df = self.data.copy()
         
-        # 计算RSI
+        # 计算 RSI：衡量近期上涨/下跌动能，常用于判断超买超卖。
         delta = df['close'].diff()
         gain = delta.where(delta > 0, 0).rolling(period).mean()
         loss = (-delta.where(delta < 0, 0)).rolling(period).mean()
@@ -230,7 +232,7 @@ class BacktestEngine:
         # 总收益率
         total_return = (final_equity - self.initial_capital) / self.initial_capital * 100
         
-        # 最大回撤
+        # 最大回撤：历史最高权益到之后最低权益的最大跌幅，用于衡量风险。
         peak = equity_values[0]
         max_drawdown = 0
         for eq in equity_values:
@@ -250,7 +252,7 @@ class BacktestEngine:
         avg_loss = abs(np.mean([t['pnl'] for t in losing_trades])) if losing_trades else 1
         profit_factor = avg_win / avg_loss if avg_loss > 0 else 0
         
-        # 夏普比率（简化版）
+        # 夏普比率（简化版）：收益均值 / 收益波动率，再按 252 个交易日年化。
         returns = pd.Series(equity_values).pct_change().dropna()
         sharpe = returns.mean() / returns.std() * np.sqrt(252) if returns.std() > 0 else 0
         
@@ -281,6 +283,7 @@ class MonteCarloSimulator:
         Args:
             historical_prices: 历史价格列表
         """
+        # 蒙特卡洛使用历史收益率估计未来的随机波动。
         self.prices = np.array(historical_prices)
         self.returns = np.diff(np.log(self.prices)) * 100  # 对数收益率（百分比）
         self.garch_model = None
@@ -301,7 +304,8 @@ class MonteCarloSimulator:
             return np.full(days, np.std(self.returns) / 100)
             
         try:
-            # 使用最近的数据拟合（避免过长历史影响）
+            # 使用最近的数据拟合（避免过长历史影响）。
+            # 太久远的行情结构可能已经不适合当前市场。
             recent_returns = self.returns[-min(500, len(self.returns)):]
             
             # 拟合 GARCH(1,1) 模型
@@ -347,7 +351,8 @@ class MonteCarloSimulator:
         else:
             sigma_forecast = np.full(days, np.std(self.returns) / 100)
         
-        # 趋势修正：检测近期趋势并调整漂移率
+        # 趋势修正：检测近期趋势并调整漂移率。
+        # 纯历史均值有时太迟钝，短长均线差可以提供一点当前方向信息。
         short_window = min(20, len(self.prices) // 2)
         long_window = min(60, len(self.prices))
         
@@ -363,7 +368,8 @@ class MonteCarloSimulator:
         elif mu > 0 and trend_factor < 0:
             mu_adjusted = min(mu_adjusted, mu * 0.3)
         
-        # 生成模拟路径（使用动态波动率）
+        # 生成模拟路径（使用动态波动率）。
+        # 每次 simulation 都是一条可能的未来价格路径。
         simulation_results = []
         
         for _ in range(simulations):
@@ -477,13 +483,13 @@ def run_backtest(symbol: str, strategy: str, days: int = 180, **params):
     """
     from .data_cleaning import get_clean_data
     
-    # 获取历史数据
+    # 获取历史数据：优先数据库，必要时 data_cleaning.get_clean_data 会尝试 yfinance。
     data = get_clean_data(symbol, days=days)
     
     if data is None or data.empty:
         raise ValueError(f"无法获取 {symbol} 的历史数据")
     
-    # 准备数据
+    # 准备 BacktestEngine 需要的最小字段：date 和 close。
     df = pd.DataFrame({
         'date': data.index,
         'close': data['Close'].values
@@ -492,7 +498,7 @@ def run_backtest(symbol: str, strategy: str, days: int = 180, **params):
     # 创建回测引擎
     engine = BacktestEngine(df, initial_capital=params.get('initial_capital', 100000))
     
-    # 运行策略
+    # 根据 strategy 字符串分发到不同策略函数。
     if strategy == 'ma_cross':
         result = engine.run_ma_cross_strategy(
             short_window=params.get('short_window', 5),
@@ -548,7 +554,7 @@ def run_monte_carlo(
         except Exception:
             pass
 
-    # 获取历史数据（用于计算波动率）
+    # 获取历史数据（用于计算波动率和最新价格）。
     data = get_clean_data(symbol, days=history_days)
     
     if data is None or data.empty:

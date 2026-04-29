@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 const route = useRoute()
 
 // 按功能深浅递进排序：基础 → 分析 → sklearn模型 → 高级可视化 → PyTorch AI → 回测 → 导出
+// 新增页面时，通常需要同时改这里和 router/index.js。
 const menuItems = [
   { path: '/dashboard', icon: 'DataAnalysis', title: '数据概览 (Dashboard)' },
   { path: '/collect', icon: 'Download', title: '数据采集 (Collect)' },
@@ -31,6 +32,7 @@ const menuItems = [
         </div>
       </div>
       
+      <!-- router 属性表示点击菜单项时直接跳转到 item.path -->
       <el-menu
         :default-active="route.path"
         class="el-menu-vertical"
@@ -71,6 +73,7 @@ const menuItems = [
 
       <el-main class="main-content">
         <router-view v-slot="{ Component }">
+          <!-- 当前路由匹配到的页面组件会渲染在这里 -->
           <transition name="fade-slide" mode="out-in">
             <component :is="Component" />
           </transition>

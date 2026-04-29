@@ -6,6 +6,8 @@ import request from '../utils/request'
 
 // 数据采集
 export function collectData(data) {
+  // data 结构示例：
+  // { source_type: 'yfinance', parameters: { symbols, start_date, end_date } }
   return request({
     url: '/collect/',
     method: 'post',
@@ -25,6 +27,7 @@ export function getSymbols() {
 
 // 获取时序数据
 export function getTimeSeries(params) {
+  // params 示例：{ symbol: 'USDCNY=X', start_date: '2024-01-01', end_date: '2024-12-31' }
   return request({
     url: '/timeseries/',
     method: 'get',
@@ -34,6 +37,7 @@ export function getTimeSeries(params) {
 
 // 计算相关性
 export function calculateCorrelation(data) {
+  // data 示例：{ symbols: ['USDCNY=X', 'GC=F'], start_date, end_date }
   return request({
     url: '/metrics/correlation/',
     method: 'post',

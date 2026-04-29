@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 
 def set_seed(seed=42):
     """固定所有随机种子，确保可重现性"""
+    # 神经网络默认有随机初始化；固定随机种子可以让实验结果更容易复现。
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
@@ -70,6 +71,7 @@ class LSTMTrainer:
     
     def prepare_data(self):
         """准备训练数据"""
+        # 数据准备包括：从数据库读取序列、构造特征/标签、切分 DataLoader、创建模型。
         symbols = self.config.get('symbols', ['USDCNY=X', 'DX-Y.NYB'])
         target_symbol = self.config.get('target_symbol', 'USDCNY=X')
         start_date = self.config.get('start_date', '2023-01-01')
@@ -91,7 +93,7 @@ class LSTMTrainer:
             features, labels, seq_len, batch_size
         )
         
-        # 创建模型
+        # input_size 等于特征列数量，模型第一层需要知道输入维度。
         input_size = len(feature_names)
         self.model = create_model(input_size, self.config)
         self.model.to(self.device)
@@ -118,7 +120,8 @@ class LSTMTrainer:
         Returns:
             训练历史
         """
-        # 计算类别权重以处理数据不平衡
+        # 计算类别权重以处理数据不平衡。
+        # 如果上涨/下跌样本比例差很多，不加权会导致模型偏向多数类。
         all_labels = []
         for _, y_batch in self.train_loader:
             all_labels.extend(y_batch.numpy())
@@ -131,7 +134,7 @@ class LSTMTrainer:
         class_weights = torch.tensor([1.0, pos_weight]).to(self.device)
         criterion = nn.BCELoss(reduction='none')  # 手动加权
         
-        # 使用AdamW优化器（更好的权重衰减）
+        # AdamW 比普通 Adam 更适合带权重衰减的训练，能稍微抑制过拟合。
         optimizer = optim.AdamW(self.model.parameters(), lr=lr, weight_decay=1e-4)
         
         # 使用ReduceLROnPlateau（更稳定）
@@ -142,7 +145,7 @@ class LSTMTrainer:
         no_improve = 0
         
         for epoch in range(epochs):
-            # 训练阶段
+            # 训练阶段：允许反向传播，模型参数会被 optimizer 更新。
             self.model.train()
             train_losses = []
             train_preds = []
@@ -169,7 +172,7 @@ class LSTMTrainer:
                 train_preds.extend((outputs > 0.5).cpu().numpy())
                 train_labels.extend(y_batch.cpu().numpy())
             
-            # 验证阶段
+            # 验证阶段：不更新参数，只看模型在未训练数据上的表现。
             self.model.eval()
             val_losses = []
             val_preds = []
@@ -217,7 +220,7 @@ class LSTMTrainer:
                     f"Train Acc: {train_acc:.4f}, Val Acc: {val_acc:.4f}"
                 )
             
-            # 早停
+            # 早停：验证集长期不提升就提前结束，节省时间并减少过拟合。
             if no_improve >= early_stopping:
                 logger.info(f"早停于 epoch {epoch+1}")
                 break
@@ -237,7 +240,8 @@ class LSTMTrainer:
         """
         self.model.eval()
 
-        # 1) 聚合所有数据集概率与标签（更稳健的方向/阈值估计）
+        # 1) 聚合所有数据集概率与标签（更稳健的方向/阈值估计）。
+        # 这里不是训练，只是为后续概率方向校准做统计。
         all_probs = []
         all_labels = []
         with torch.no_grad():
@@ -254,7 +258,8 @@ class LSTMTrainer:
                     all_probs.extend(probs)
                     all_labels.extend(y_batch.numpy().tolist())
 
-        # 2) 方向校准：用概率-标签相关性与准确率双准则
+        # 2) 方向校准：用概率-标签相关性与准确率双准则。
+        # 如果模型输出概率和标签方向反了，就在解释阶段翻转概率。
         try:
             corr = float(np.corrcoef(all_probs, all_labels)[0, 1])
         except Exception:
@@ -267,7 +272,8 @@ class LSTMTrainer:
         need_flip = (corr < -0.02) or (acc_flipped - acc_normal > 0.02)
         oriented_probs = [(1.0 - p) if need_flip else p for p in all_probs]
 
-        # 3) 阈值校准：在[0.35, 0.65]内搜索最佳阈值（最大化F1）
+        # 3) 阈值校准：在[0.35, 0.65]内搜索最佳阈值（最大化F1）。
+        # 这相当于为“看涨/看跌”找一个更适合当前模型的判决线。
         best_t, best_f1 = 0.5, -1.0
         for t in np.linspace(0.35, 0.65, 61):
             preds_t = [1.0 if p >= t else 0.0 for p in oriented_probs]
@@ -381,6 +387,7 @@ class LSTMTrainer:
         Returns:
             保存路径
         """
+        # 未指定名字时，用目标符号和时间戳生成唯一文件名。
         if name is None:
             timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
             target = self.config.get('target_symbol', 'unknown').replace('=', '')
@@ -428,6 +435,7 @@ def train_lstm_pipeline(config):
     Returns:
         训练结果字典
     """
+    # 对外暴露的完整流水线：视图层只需要调用这个函数即可完成训练。
     trainer = LSTMTrainer(config)
     
     # 准备数据

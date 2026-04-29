@@ -7,6 +7,10 @@ from .models import (
     ETLRun, FeatureSet, ModelRun, Prediction, Export
 )
 
+# Serializer 的作用可以理解为“模型对象和 JSON 之间的翻译器”：
+# - 从数据库读出模型对象时，把它转成前端能接收的 JSON。
+# - 接收前端请求时，也可以验证字段格式是否符合预期。
+
 
 class DataSourceSerializer(serializers.ModelSerializer):
     class Meta:
@@ -15,6 +19,7 @@ class DataSourceSerializer(serializers.ModelSerializer):
 
 
 class IndicatorSerializer(serializers.ModelSerializer):
+    # read_only 字段只用于输出，不要求前端提交；这里把外键 source 的名字一起返回。
     source_name = serializers.CharField(source='source.name', read_only=True)
     
     class Meta:
@@ -47,6 +52,7 @@ class TimeSeriesDataSimpleSerializer(serializers.ModelSerializer):
 
 
 class ETLRunSerializer(serializers.ModelSerializer):
+    # duration 不是数据库字段，而是根据 start_time/end_time 动态计算出来的字段。
     source_name = serializers.CharField(source='source.name', read_only=True, allow_null=True)
     duration = serializers.SerializerMethodField()
     
@@ -96,6 +102,8 @@ class ExportSerializer(serializers.ModelSerializer):
 
 # 数据采集请求序列化器
 class CollectionRequestSerializer(serializers.Serializer):
+    # 这是“纯请求参数”的序列化器，不绑定数据库模型。
+    # 前端提交采集任务时，先用它校验 source_type 和 parameters。
     source_type = serializers.ChoiceField(choices=['yfinance', 'worldbank'])
     parameters = serializers.JSONField()
 

@@ -10,6 +10,8 @@ const selectedSymbol = ref('')
 const dateRange = ref([])
 const chartData = ref(null)
 
+// ECharts 实例保存在普通变量中，不需要放进 ref；
+// Vue 不需要追踪它的内部变化，只要在页面销毁时 dispose。
 let chartInstance = null
 
 const symbolNameMap = {
@@ -25,6 +27,7 @@ const getSymbolLabel = (s) => `${(s.name && s.name !== s.symbol ? s.name : (symb
 // 获取符号列表
 const loadSymbols = async () => {
   try {
+    // 符号列表来自后端数据库，只会显示已经采集过且 active 的序列。
     const data = await getSymbols()
     symbols.value = data.symbols || []
     if (symbols.value.length > 0) {
@@ -49,6 +52,7 @@ const loadChartData = async () => {
 
   loading.value = true
   try {
+    // 组装 GET 查询参数；日期范围为空时只按 symbol 查询全部数据。
     const params = {
       symbol: selectedSymbol.value
     }
@@ -77,6 +81,7 @@ const renderChart = (data) => {
   const chartDom = document.getElementById('timeSeriesChart')
   if (!chartDom) return
 
+  // 重新渲染前销毁旧实例，避免重复初始化导致内存泄漏。
   if (chartInstance) {
     chartInstance.dispose()
   }
@@ -87,7 +92,7 @@ const renderChart = (data) => {
   const dates = data.data.map(item => item.date)
   const values = data.data.map(item => parseFloat(item.value))
   
-  // 检查是否有OHLC数据
+  // 检查是否有 OHLC 数据；有则画 K 线图，否则画普通折线图。
   const hasOHLC = data.data.some(item => item.open_value && item.high_value && item.low_value && item.close_value)
 
   let option
@@ -290,7 +295,7 @@ onBeforeUnmount(() => {
   // 移除事件监听器
   window.removeEventListener('resize', handleResize)
   
-  // 销毁图表实例
+  // 销毁图表实例，否则切换页面后旧 canvas 仍会占用内存。
   if (chartInstance) {
     chartInstance.dispose()
     chartInstance = null
